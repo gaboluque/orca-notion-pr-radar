@@ -28,6 +28,17 @@ orca plugin dev load . --approve <fingerprint>
 orca plugin open local.pr-radar              # or the PR Radar entry in the right sidebar
 ```
 
+## Screenshots
+
+<table>
+  <tr>
+    <td valign="top" width="33%"><img src="https://github.com/user-attachments/assets/5eeefeec-57cb-405a-bff9-c528b59f26c8" alt="PR list"></td>
+    <td valign="top" width="33%"><img src="https://github.com/user-attachments/assets/799f2a9c-15d2-43b4-8745-d6e5c3d13f0d" alt="Reviews"></td>
+    <td valign="top" width="33%"><img src="https://github.com/user-attachments/assets/5de9949f-7ee8-47b3-9269-5102f8d357c2" alt="Open"></td>
+  </tr>
+</table>
+
+
 ## Setup
 
 There are no personal defaults. The first time something is missing, the panel asks for it, one box at a time:
