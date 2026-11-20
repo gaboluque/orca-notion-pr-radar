@@ -1,0 +1,1084 @@
+<title>PR Radar</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: sticky header, summary strip of lanes, one lane list per attention state, source legend on the right at wide widths */
+:root {
+  color-scheme: dark;
+  --bg: #12171a; --surface: #1a2125; --line: #2b353b; --fg: #e6eaed; --muted: #8d9aa3;
+  --accent: #4fc3cd; --accent-soft: #163a3e;
+  --ok: #5fd08f; --ok-soft: #163526; --warn: #e8b84f; --warn-soft: #3a2f12;
+  --bad: #ff8a7d; --bad-soft: #43201c; --draft: #9aa4ad; --draft-soft: #252d33;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 48px; }
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+a { color: inherit; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+.sub { color: var(--muted); margin-top: 2px; }
+.sync { display: flex; flex-wrap: wrap; gap: 8px; }
+.src { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted);
+  border: 1px solid var(--line); background: var(--surface); padding: 4px 10px; border-radius: 99px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px 10px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 2px; }
+.seg button { border: 0; background: none; padding: 5px 12px; border-radius: 6px; cursor: pointer; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 99px; padding: 4px 11px; cursor: pointer; font-size: 13px; color: var(--muted); }
+.chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; text-align: left; cursor: pointer; }
+.tile[aria-pressed="true"] { border-color: var(--accent); }
+.tile .n { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tile .l { font-size: 12px; color: var(--muted); }
+.tile.hot .n { color: var(--bad); }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+
+.lane { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
+.lane h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; margin: 0; display: flex; gap: 8px; align-items: baseline; }
+.lane h2 span { font-weight: 400; letter-spacing: 0; text-transform: none; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.row { display: grid; grid-template-columns: 46px minmax(0, 1fr) 150px 92px 160px 128px; gap: 6px 14px; padding: 10px 14px; border-top: 1px solid var(--line); align-items: center; }
+.row > * { min-width: 0; }
+.side { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.side .btn { text-align: center; }
+.title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.thead { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 600; border-top: 0; padding-block: 8px; }
+.thead + .row { border-top: 1px solid var(--line); }
+.cell { min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.title { font-weight: 500; overflow-wrap: anywhere; text-decoration: none; }
+.title:hover { color: var(--accent); text-decoration: underline; }
+.meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 12px; }
+.tk { color: var(--accent); text-decoration: none; font-family: var(--mono); font-size: 12px; font-weight: 500; }
+.tk:hover { text-decoration: underline; }
+.ico { display: inline-block; width: 1.2em; height: 1.2em; margin-right: 6px; vertical-align: -0.2em; font-style: normal; text-align: center; line-height: 1.2em; object-fit: contain; }
+.head1 .title { display: inline; }
+.id { color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
+.prn { color: var(--muted); text-decoration: none; }
+.prn:hover { color: var(--accent); text-decoration: underline; }
+@media (max-width: 1000px) { .thead { display: none; } .row { grid-template-columns: auto auto minmax(0, 1fr); } .row .main { grid-column: 1 / -1; order: 3; } .row .cell { grid-column: auto; } .side { grid-column: 1 / -1; flex-direction: row; } }
+
+.pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 2px 9px; border-radius: 99px; background: var(--draft-soft); color: var(--draft); white-space: nowrap; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+.pill.blue { background: #16314a; color: #6cb4ff; }
+.pill.orange { background: #3d2616; color: #f0975a; }
+.pill.acc { background: var(--accent-soft); color: var(--accent); }
+.sel { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 13px; color: var(--fg); cursor: pointer; }
+.sel option { background: #1c2128; color: #e6edf3; }
+.tag { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent); border-radius: 99px; padding: 3px 6px 3px 11px; font-size: 13px; cursor: pointer; }
+.tag:hover { filter: brightness(1.15); }
+.clear { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 13px; text-decoration: underline; padding: 0 4px; }
+details.nt { margin-top: 14px; }
+details.nt > summary { cursor: pointer; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 600; padding: 6px 2px; }
+details.nt > summary:hover { color: var(--fg); }
+details.nt .card { margin-top: 6px; }
+.pill.statussel { appearance: none; -webkit-appearance: none; border: 0; font: inherit; font-size: 12px; cursor: pointer; padding: 2px 22px 2px 9px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-size: 4px 4px; background-position: calc(100% - 12px) 55%, calc(100% - 8px) 55%; background-repeat: no-repeat; max-width: 100%; }
+.pill.statussel:disabled { cursor: default; background-image: none; padding-right: 9px; }
+.statussel option { background: #1c2128; color: #e6edf3; }
+#toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; font-size: 13px; display: flex; gap: 12px; align-items: center; box-shadow: 0 8px 24px #0008; z-index: 50; }
+#toast[hidden] { display: none; }
+#toast button { background: none; border: 0; color: var(--accent); font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
+#toast.err { color: var(--bad); }
+.spin { width: 12px; height: 12px; border: 2px solid var(--muted); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.statussel.busy { animation: pulse 1s ease-in-out infinite; cursor: progress; }
+@keyframes pulse { 50% { opacity: .45; } }
+.pill .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pill i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; }
+.flag { display: flex; gap: 6px; align-items: baseline; font-size: 12px; color: var(--warn); background: var(--warn-soft); padding: 3px 9px; border-radius: 6px; width: fit-content; max-width: 100%; }
+
+aside { display: flex; flex-direction: column; gap: 12px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+.panel h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; }
+.panel dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; font-size: 12px; }
+.panel dt { color: var(--muted); }
+.panel dd { margin: 0; text-align: right; font-family: var(--mono); }
+.note { font-size: 12px; color: var(--muted); }
+.sk .b { display: block; height: 12px; border-radius: 6px; background: var(--line); animation: skp 1.2s ease-in-out infinite; }
+.tile.sk { pointer-events: none; }
+.tile.sk .n { width: 28px; background: var(--line); border-radius: 6px; animation: skp 1.2s ease-in-out infinite; }
+@keyframes skp { 50% { opacity: .4; } }
+.empty { padding: 18px 14px; color: var(--muted); }
+
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 3px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 500; }
+.btn.primary:hover { color: var(--bg); filter: brightness(1.08); }
+.stack { border-top: 1px solid var(--line); --sx: 36px; }
+.row.sh { border-top: 0; background: var(--accent-soft); }
+/* Timeline: each row draws its own segment of the line and its dot, nothing sits on top of them. */
+.row.stk { position: relative; border-top: 0; padding-top: 12px; padding-bottom: 12px; }
+.row.stk .spine { visibility: hidden; }
+.row.stk::before { content: ""; position: absolute; left: calc(var(--sx) - 1px); top: 0; bottom: 0; width: 2px; background: var(--line); }
+.row.stk:last-child::before { bottom: 50%; }
+.row.stk::after { content: ""; position: absolute; left: calc(var(--sx) - 6px); top: 50%; margin-top: -6px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 3px var(--surface); }
+.row.stk.bad::after { background: var(--bad); }
+.row.stk.warn::after { background: var(--warn); }
+/* Rows reflow into a wrapped layout at 1000px, so the rail needs its own gutter there. */
+@media (max-width: 1000px) { .stack { --sx: 22px; } .row.stk { padding-left: 44px; } .row.stk .spine { display: none; } }
+/* Stack row: one quiet line (two on narrow panels). Position number lives in the rail dot, status is dot + text, secondary buttons are ghosts. */
+.row.stk .stkn { display: none; }
+.row.stk::after { content: attr(data-i); width: 18px; height: 18px; margin-top: -9px; left: calc(var(--sx) - 8px); font: 600 10px/18px var(--mono); text-align: center; color: var(--bg); }
+.row.stk .cell { flex-wrap: nowrap; gap: 12px; white-space: nowrap; }
+.row.stk .pill { background: none; padding: 0; gap: 4px; }
+.row.stk .side .btn { background: none; border-color: var(--line); color: var(--text, inherit); padding: 4px 12px; min-width: 64px; text-align: center; }
+.row.stk .side .btn:hover { border-color: var(--accent); color: var(--accent); }
+.row.stk .side .btn.primary { border-color: var(--accent); color: var(--accent); filter: none; }
+.row.stk .side { flex-direction: row; gap: 2px; flex-wrap: nowrap; align-items: center; }
+.row.stk .side .btn { flex: 0 0 auto; }
+.row.stk .title { -webkit-line-clamp: 1; font-weight: 500; font-size: 13px; }
+.row.stk .head1 { display: flex; gap: 6px; align-items: baseline; }
+.row.stk .head1 .id { flex: none; margin-left: auto; padding-left: 12px; }
+@media (max-width: 1000px) {
+  .row.stk { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main main" "ci side" "rev side"; gap: 6px 12px; padding-block: 16px; }
+  .row.stk > .main { grid-area: main; }
+  .row.stk > :nth-child(3) { display: none; }
+  .row.stk > :nth-child(4) { grid-area: ci; justify-self: auto; }
+  .row.stk > :nth-child(5) { grid-area: rev; }
+  .row.stk > .side { grid-area: side; align-self: center; }
+  .row.stk > :nth-child(5) { flex-wrap: wrap; white-space: normal; gap: 4px 12px; }
+}
+@media (max-width: 640px) {
+  .row.stk .bl { display: none; }
+}
+/* Ticket / PR rows on narrow panels follow the stack-row style: id on the right, status pills in a column, ghost buttons on the right. */
+@media (max-width: 1000px) {
+  .row:not(.stk):not(.sh):not(.thead) { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "prio status" "main main" "ci side" "rev side"; gap: 8px 12px; padding-block: 16px; align-items: center; }
+  .row:not(.stk):not(.sh):not(.thead) > :nth-child(1) { grid-area: prio; }
+  .row:not(.stk):not(.sh):not(.thead) > :nth-child(2) { grid-area: main; grid-column: 1 / -1; }
+  .row:not(.stk):not(.sh):not(.thead) > :nth-child(3) { grid-area: status; }
+  .row:not(.stk):not(.sh):not(.thead) > :nth-child(4) { grid-area: ci; justify-self: start; }
+  .row:not(.stk):not(.sh):not(.thead) > :nth-child(5) { grid-area: rev; justify-self: start; }
+  .row:not(.stk):not(.sh):not(.thead) > :nth-child(6) { grid-area: side; justify-self: end; align-self: center; }
+  .row:not(.stk):not(.sh):not(.thead) > :nth-child(3) > * { width: 100%; max-width: 100%; }
+  .row:not(.stk):not(.sh):not(.thead) .cell:has(> .note:only-child) { display: none; }
+  .row:not(.stk):not(.sh):not(.thead) > :nth-child(4) .pill, .row:not(.stk):not(.sh):not(.thead) > :nth-child(5) .pill { background: none; padding: 0; gap: 4px; }
+  .row:not(.stk):not(.sh):not(.thead) > :nth-child(5) { flex-wrap: wrap; gap: 4px 12px; }
+  .row:not(.stk):not(.sh):not(.thead) .head1 { display: flex; gap: 8px; align-items: baseline; }
+  .row:not(.stk):not(.sh):not(.thead) .head1 .title { display: block; }
+  .row:not(.stk):not(.sh):not(.thead) .head1 .id { flex: none; margin-left: auto; padding-left: 12px; }
+  .row:not(.stk):not(.sh):not(.thead) .meta { flex-wrap: nowrap; }
+  .row:not(.stk):not(.sh):not(.thead) .meta .mono { flex: none; margin-left: auto; padding-left: 12px; }
+  .row:not(.stk):not(.sh):not(.thead) .meta .prn { min-width: 0; }
+  .row:not(.stk):not(.sh):not(.thead) .side { flex-direction: row; flex-wrap: nowrap; gap: 6px; }
+  .row:not(.stk):not(.sh):not(.thead) .side .btn { flex: 0 0 auto; background: none; border-color: var(--line); color: var(--text, inherit); padding: 4px 12px; min-width: 64px; text-align: center; }
+  .row:not(.stk):not(.sh):not(.thead) .side .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .row:not(.stk):not(.sh):not(.thead) .side .btn.primary { border-color: var(--accent); color: var(--accent); filter: none; }
+}
+.stkn { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 999px; background: var(--draft-soft); color: var(--muted); font: 600 11.5px ui-monospace, monospace; vertical-align: 1px; }
+.row.sh .meta .ok { color: var(--ok); } .row.sh .meta .bad { color: var(--bad); }
+.row.sel { background: var(--accent-soft); }
+
+#drawer[hidden] { display: none; }
+#drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100%); z-index: 20; background: var(--surface); border-left: 1px solid var(--line);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12); display: flex; flex-direction: column;
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); padding-right: env(safe-area-inset-right, 0px); }
+/* Wide screens: the drawer docks and the page narrows beside it. Narrow screens: it overlays. */
+/* Reviews / Chat / Work on this are a page of their own: the list is hidden while it is open, Back returns to it. */
+body.docked .wrap { display: none; }
+#drawer { inset: 0; width: 100%; border-left: 0; box-shadow: none; }
+#drawer .d-head, #drawer .d-body, #drawer .d-foot { width: 100%; max-width: 920px; margin-inline: auto; }
+#drawer .d-head { flex-direction: row-reverse; justify-content: flex-end; align-items: center; }
+.d-head { display: flex; gap: 12px; align-items: start; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.d-head h2 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.d-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.d-foot { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+.lbl { font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; }
+.wt { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+textarea { width: 100%; min-height: 180px; resize: vertical; font: inherit; font-size: 13px; line-height: 1.5; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.cmt { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.cmt .who { font-size: 12px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.cmt .where { font-family: var(--mono); font-size: 12px; color: var(--accent); overflow-wrap: anywhere; }
+.cmt.resolved { opacity: 0.6; }
+.reacts { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0; position: relative; }
+.rx { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 1px 8px; font-size: 12px; cursor: pointer; line-height: 1.6; }
+.rx:hover { border-color: var(--accent); }
+.rx.mine { border-color: var(--accent); color: var(--accent); }
+.rx.add { color: var(--muted); min-width: 44px; }
+.rx .spin { display: block; margin: 4px auto; }
+.rx:disabled { cursor: default; opacity: .8; }
+.rx-pop { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+.rx-pop .rx { border-color: transparent; font-size: 15px; }
+.cmt .who .rs { margin-left: auto; color: var(--ok); font-weight: 500; }
+.cmt .hunk { display: grid; margin: 4px 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; font-family: var(--mono); font-size: 11.5px; line-height: 1.5; background: var(--bg); }
+.cmt .hunk span { display: block; padding: 0 8px; white-space: pre; }
+.cmt .hunk i { font-style: normal; }
+.t-k { color: #ff7b9c; } .t-s { color: #8fd18f; } .t-c { color: #7d8790; } .t-n { color: #e8b84f; } .t-t { color: #7cc4ff; }
+.cmt .hunk .add { background: rgba(46, 160, 67, 0.16); }
+.cmt .hunk .del { background: rgba(248, 81, 73, 0.16); }
+.cmt .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.cmt .reply { border-left: 2px solid var(--line); padding-left: 10px; margin-top: 6px; }
+.cmt .composer { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.cmt .composer textarea { min-height: 80px; }
+.cmt .rerr { color: var(--bad); font-size: 12px; }
+.chat { display: flex; flex-direction: column; gap: 8px; }
+.msg { border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.user { background: var(--accent-soft); border: 1px solid var(--accent); align-self: flex-end; max-width: 92%; }
+.msg.assistant { background: var(--surface); border: 1px solid var(--line); }
+.msg.assistant { white-space: normal; }
+.msg p { margin: 0 0 8px; } .msg p:last-child, .msg ul:last-child, .msg ol:last-child, .msg pre:last-child { margin-bottom: 0; }
+.msg ul, .msg ol { margin: 0 0 8px; padding-left: 20px; } .msg li { margin: 2px 0; }
+.msg h4 { margin: 10px 0 4px; font-size: 13px; } .msg h4:first-child { margin-top: 0; }
+.msg code { font-family: var(--mono); font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.msg pre { margin: 0 0 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; white-space: pre; }
+.msg pre code { border: 0; padding: 0; background: none; }
+.msg a { color: var(--accent); }
+.md-body p { margin: 0 0 8px; } .md-body p:last-child, .md-body ul:last-child, .md-body ol:last-child, .md-body pre:last-child { margin-bottom: 0; }
+.md-body ul, .md-body ol { margin: 0 0 8px; padding-left: 20px; } .md-body li { margin: 2px 0; }
+.md-body h4 { margin: 10px 0 4px; font-size: 13px; } .md-body h4:first-child { margin-top: 0; }
+.md-body code { font-family: var(--mono); font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.md-body pre { margin: 0 0 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; white-space: pre; }
+.md-body pre code { border: 0; padding: 0; background: none; }
+.md-body a { color: var(--accent); }
+.msg.tool { font-family: var(--mono); font-size: 11.5px; color: var(--muted); padding: 2px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg.pending { opacity: .85; }
+.msg.pending.sending { opacity: .6; }
+.msg .meta { font-size: 11.5px; color: var(--muted); margin-top: 4px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.msg .meta .bad { color: var(--bad); }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--muted); }
+.dot.needs { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.dot.done { background: var(--ok); }
+.dot.working { background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .dot.working { animation: none; } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.chat-state { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.d-foot:not(.chatf) { flex-wrap: wrap; }
+.d-foot .rereq { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-start; padding-bottom: 10px; margin-bottom: 2px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.d-foot .rereq .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.d-foot.chatf { align-items: flex-end; }
+#chat-in { min-height: 120px; height: 120px; flex: 1; }
+.sent { color: var(--ok); font-size: 13px; }
+
+/* Narrow (the right sidebar is ~400px): each row becomes a compact card.
+   Line 1: priority, status (fills), CI. Then title, review state, then actions that share the width. */
+@media (max-width: 640px) {
+  body { padding-left: 12px; padding-right: 12px; padding-top: 14px; font-size: 13.5px; }
+  .wrap { gap: 14px; }
+  h1 { font-size: 19px; }
+  header { align-items: center; gap: 8px 12px; flex-wrap: nowrap; }
+  header .sync { flex-wrap: nowrap; }
+  .src { font-size: 11.5px; padding: 3px 8px; white-space: nowrap; }
+  .toolbar { gap: 8px; }
+  .strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .tile { padding: 7px 10px; }
+  .tile .n { font-size: 19px; }
+  .tile .l { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "prio status ci" "main main main" "rev rev rev" "side side side"; gap: 8px 8px; padding: 10px 12px; }
+  .row > :nth-child(1) { grid-area: prio; }
+  .row > :nth-child(2) { grid-area: main; order: 0; grid-column: 1 / -1; }
+  .row > :nth-child(3) { grid-area: status; }
+  .row > :nth-child(4) { grid-area: ci; justify-self: end; }
+  .row > :nth-child(5) { grid-area: rev; }
+  .row > :nth-child(6) { grid-area: side; }
+  .row > :nth-child(3) > * { width: 100%; max-width: 100%; }
+  .row .cell:has(> .note:only-child) { display: none; }
+  .side { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+  .side .btn { flex: 1 1 auto; padding: 5px 10px; }
+  .title { -webkit-line-clamp: 3; }
+  .lane h2 { font-size: 11.5px; }
+}
+
+/* No horizontal scrolling anywhere: code, diffs and long words wrap instead. */
+html, body { overflow-x: hidden; max-width: 100%; }
+.md-body pre, .msg pre, .md-body pre code, .msg pre code { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.md-body, .msg, .cmt, .wt, .d-head h2, .mono, .title, .main, .meta { overflow-wrap: anywhere; min-width: 0; }
+.md-body img, .msg img { max-width: 100%; height: auto; }
+.d-body, .d-foot, .cmt .acts, .cmt .who { min-width: 0; max-width: 100%; }
+.d-foot .btn, .cmt .acts .btn { max-width: 100%; }
+/* Diff snippets keep their own horizontal scroll. */
+.cmt .hunk { overflow-x: auto; }
+.cmt .hunk span { white-space: pre; overflow-wrap: normal; }
+#q { flex: 1 1 200px; min-width: 0; max-width: 360px; cursor: text; }
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>PR Radar</h1>    </div>
+    <div class="sync" aria-label="Data sources">
+      <span class="src" id="updated" aria-live="polite"></span>
+      <button class="btn" type="button" id="refresh">↻ Refresh</button>
+      <button class="btn" type="button" id="settings" title="Change the GitHub repo, Notion and Orca settings">⚙ Settings</button>    </div>
+  </header>
+
+  <div class="toolbar">
+    <label class="note" for="statusf">Status</label>
+    <select class="sel" id="statusf" aria-label="Filter by ticket status"></select>
+    <input class="sel" type="search" id="q" placeholder="Search tickets and PRs…" aria-label="Search by ticket or PR title" autocomplete="off" spellcheck="false">
+    <div class="chips" id="tags" aria-label="Active filters"></div>
+  </div>
+
+  <div class="strip" id="strip"></div>
+
+  <div class="layout">
+    <main id="lanes"></main>
+  </div>
+</div>
+
+<aside id="drawer" hidden aria-label="PR actions">
+  <div class="d-head"><h2 id="d-title"></h2><button class="btn" type="button" id="d-close" aria-label="Back to the list">← Back</button></div>
+  <div class="d-body" id="d-body"></div>
+  <div class="d-foot" id="d-foot"></div>
+</aside>
+
+<script>
+// Orca plugin glue: the page was a localhost app. Its /api/* calls now go to the plugin worker, and
+// links open through Orca (the frame has no network and cannot navigate away).
+(() => {
+  if (!window.orca) return;
+  // An editor tab must ask for its document to finish loading. The file is only a handle: the page ignores its content.
+  if (orca.document) orca.document.get().catch(() => {});
+  const real = window.fetch.bind(window);
+  const SETUP = {
+    token: { title: "Notion token", ph: "ntn_…", type: "password", path: "/api/setup/token", field: "token" },
+    repo: { title: "GitHub repo", ph: "owner/name", type: "text" },
+    engineerName: { title: "Your name in Notion", ph: "First Last", type: "text" },
+    project: { title: "Orca project", ph: "project name", type: "text" },
+    notionDb: { title: "Notion Kanban database", ph: "database id or URL", type: "text" },
+    viewIds: { title: "Notion view (optional)", ph: "view link or id, comma-separated", type: "text", optional: true }
+  };
+  const overlay = (kind, msg) => {
+    if (document.getElementById("setup")) return;
+    const c = SETUP[kind];
+    const path = c.path || "/api/setup/" + kind, field = c.field || "value";
+    const d = document.createElement("div");
+    d.id = "setup";
+    d.style.cssText = "position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.6);z-index:99";
+    d.innerHTML = '<form style="background:#16181d;border:1px solid #333;border-radius:10px;padding:18px;width:min(420px,90vw);display:grid;gap:10px;font:13px system-ui;color:#ddd"><b></b><span></span><input type="' + c.type + '" placeholder="' + c.ph + '" style="padding:8px;border-radius:6px;border:1px solid #444;background:#0e0f12;color:#eee"><button style="padding:8px;border-radius:6px;border:0;background:#4f7cff;color:#fff;cursor:pointer">Save</button><i id="setup-err" style="color:#f77"></i></form>';
+    d.querySelector("b").textContent = c.title;
+    d.querySelector("span").textContent = msg;
+    d.querySelector("form").onsubmit = async (e) => {
+      e.preventDefault();
+      const res = await window.fetch(path, { method: "POST", body: JSON.stringify({ [field]: d.querySelector("input").value }) });
+      if (res.ok) location.reload(); else d.querySelector("#setup-err").textContent = (await res.json()).error;
+    };
+    document.body.appendChild(d);
+  };
+  window.fetch = async (url, opts = {}) => {
+    if (typeof url !== "string" || !url.startsWith("/api/")) return real(url, opts);
+    const u = new URL(url, "http://x");
+    try {
+      const out = await orca.plugin.request("api", {
+        method: opts.method || "GET", path: u.pathname, query: Object.fromEntries(u.searchParams),
+        ...(opts.body ? { body: JSON.parse(opts.body) } : {}),
+      }, { timeoutMs: 120000 });
+      const need = out.status === 502 && /^Setup needed \((\w+)\): /.exec(out.body?.error || "");
+      if (need && SETUP[need[1]]) overlay(need[1], out.body.error.slice(need[0].length));
+      else if (out.status === 502 && /Notion token missing/.test(out.body?.error || "")) overlay("token", out.body.error);
+      return new Response(JSON.stringify(out.body), { status: out.status, headers: { "Content-Type": "application/json" } });
+    } catch (e) {
+      return new Response(JSON.stringify({ error: e.message || String(e) }), { status: 502, headers: { "Content-Type": "application/json" } });
+    }
+  };
+  // Settings dialog: every setup value, prefilled, so a wrong one can be fixed without editing files.
+  const openSettings = async () => {
+    if (document.getElementById("setup")) return;
+    const cur = await window.fetch("/api/setup").then((r) => r.json()).catch(() => ({}));
+    const rows = [...Object.entries(SETUP).map(([k, c]) => ({ k, ...c, v: k === "token" ? "" : (cur.values || {})[k] || "", locked: (cur.locked || []).includes(k) }))];
+    const d = document.createElement("div");
+    d.id = "setup";
+    d.style.cssText = "position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.6);z-index:99";
+    d.innerHTML = '<form style="background:#16181d;border:1px solid #333;border-radius:10px;padding:18px;width:min(460px,92vw);display:grid;gap:10px;font:13px system-ui;color:#ddd"><b>Settings</b></form>';
+    const f = d.querySelector("form");
+    const inputStyle = "padding:8px;border-radius:6px;border:1px solid #444;background:#0e0f12;color:#eee";
+    for (const r of rows) {
+      const l = document.createElement("label");
+      l.style.cssText = "display:grid;gap:4px";
+      const t = document.createElement("span"); t.textContent = r.title + (r.locked ? " (set in the plugin settings: change it there)" : "");
+      const i = document.createElement("input");
+      i.type = r.type; i.value = r.v; i.disabled = r.locked; i.dataset.k = r.k; i.style.cssText = inputStyle;
+      i.placeholder = r.k === "token" ? (cur.token ? "saved, leave empty to keep" : r.ph) : r.ph;
+      l.append(t, i); f.append(l);
+    }
+    const err = document.createElement("i"); err.style.color = "#f77";
+    const bar = document.createElement("div"); bar.style.cssText = "display:flex;gap:8px;justify-content:flex-end";
+    const cancel = document.createElement("button"); cancel.type = "button"; cancel.textContent = "Cancel";
+    const save = document.createElement("button"); save.textContent = "Save";
+    for (const b of [cancel, save]) b.style.cssText = "padding:8px 14px;border-radius:6px;border:0;cursor:pointer;color:#fff;background:" + (b === save ? "#4f7cff" : "#333");
+    bar.append(cancel, save); f.append(err, bar);
+    cancel.onclick = () => d.remove();
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      for (const i of f.querySelectorAll("input:not(:disabled)")) {
+        const r = rows.find((x) => x.k === i.dataset.k);
+        if (i.value.trim() === r.v.trim()) continue; // unchanged (the token starts empty, so empty keeps it)
+        if (!i.value.trim() && r.k === "token") continue;
+        const view = (f.querySelector('input[data-k="viewIds"]') || {}).value || "";
+        const res = await window.fetch(r.path || "/api/setup/" + r.k, { method: "POST", body: JSON.stringify({ [r.field || "value"]: i.value, view }) });
+        if (!res.ok) { err.textContent = r.title + ": " + (await res.json()).error; return; }
+      }
+      location.reload();
+    };
+    document.body.appendChild(d);
+  };
+  window.addEventListener("DOMContentLoaded", () => document.getElementById("settings")?.addEventListener("click", openSettings));
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest("a[href]");
+    if (!a || !/^(https?|mailto):/.test(a.href)) return;
+    e.preventDefault();
+    orca.shell && orca.shell.openExternal(a.href);
+  }, true);
+})();
+</script>
+<script>
+// Tiny syntax highlighter for diff snippets (no network, so no library). Picks a language from the file extension.
+const LANGS = {
+  rb: { kw: "def end class module if elsif else unless case when while until for do return yield begin rescue ensure raise require include extend attr_accessor attr_reader private protected public self nil true false and or not then in lambda proc super", c: "#" },
+  py: { kw: "def class if elif else for while return import from as with try except finally raise lambda None True False and or not in is pass yield async await", c: "#" },
+  ts: { kw: "const let var function return if else for while switch case break continue new class extends implements interface type enum import export from as default async await try catch finally throw typeof instanceof in of null undefined true false this static readonly public private protected void", c: "//" },
+  sql: { kw: "select from where join left right inner outer on group by order limit insert into update delete set values create table alter add drop index and or not null as distinct having union", c: "--", ci: true },
+  sh: { kw: "if then else fi for do done while case esac function export echo", c: "#" },
+  yml: { kw: "true false null", c: "#" },
+  css: { kw: "", c: "" },
+};
+const EXT = { rb: "rb", rake: "rb", erb: "rb", py: "py", ts: "ts", tsx: "ts", js: "ts", jsx: "ts", mjs: "ts", json: "ts", graphql: "ts", sql: "sql", sh: "sh", yml: "yml", yaml: "yml", css: "css", scss: "css" };
+const langOf = where => LANGS[EXT[(String(where || "").split(":")[0].split(".").pop() || "").toLowerCase()]];
+function highlight(s, lang) {
+  if (!lang) return esc(s);
+  const kw = new Set(lang.kw.split(" ").filter(Boolean));
+  const re = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|(\/\/.*|#.*|--.*)|(:?\b\d[\d_.]*\b)|(:[A-Za-z_]\w*[?!]?)|([A-Za-z_]\w*[?!]?)/g;
+  let out = "", i = 0, m;
+  while ((m = re.exec(s))) {
+    out += esc(s.slice(i, m.index)); i = re.lastIndex;
+    const [t, str, com, num, sym, id] = m;
+    if (str) out += `<i class="t-s">${esc(t)}</i>`;
+    else if (com) {
+      if (lang.c && t.startsWith(lang.c)) out += `<i class="t-c">${esc(t)}</i>`; else out += esc(t);
+    }
+    else if (num) out += `<i class="t-n">${esc(t)}</i>`;
+    else if (sym) out += lang === LANGS.rb ? `<i class="t-n">${esc(t)}</i>` : esc(t);
+    else if (id && kw.has(lang.ci ? t.toLowerCase() : t)) out += `<i class="t-k">${esc(t)}</i>`;
+    else if (id && /^[A-Z]/.test(t)) out += `<i class="t-t">${esc(t)}</i>`;
+    else out += esc(t);
+  }
+  return out + esc(s.slice(i));
+}
+/* Sample data. Shape mirrors what the real join would return. */
+let DATA = [];
+let loaded = false, loadFailed = false;
+let REVIEWS = {};
+
+const ATTENTION = [
+  { id: "mine",    label: "Needs me",         hint: "CI failed, changes requested, or conflicts", hot: true },
+  { id: "merge",   label: "Ready to merge",   hint: "Approved and green" },
+  { id: "waiting", label: "Waiting on review", hint: "Reviewers requested" },
+  { id: "nopr",    label: "No PR yet",        hint: "Assigned to me, no pull request" },
+  { id: "draft",   label: "Drafts",           hint: "Not ready for review" },
+  { id: "drift",   label: "Out of sync",      hint: "Ticket and PR disagree" }
+];
+
+const BOT = /\[bot\]|bot$|^cursor|bugbot|copilot/i;
+let ME = null;
+const openC = p => (REVIEWS[p.pr] || []).filter(c => !c.resolved && !(ME && c.last === ME)); // answered threads wait on the reviewer
+const humanOpen = p => openC(p).filter(c => !BOT.test(c.who));
+const revSeenKey = p => "rev:" + p.pr;
+const newRev = p => openC(p).some(c => (c.ts || 0) > seenAt(revSeenKey(p)));
+function lane(p) {
+  if (p.pr == null) return p.flag ? "drift" : "nopr";
+  if (p.merged && "flag" in p) return p.flag ? "drift" : "done";
+  if (p.merged) return (p.status && !/live|complete|done|closed/i.test(p.status)) ? "drift" : "done";
+  if (!p.ticket) return "drift";
+  if (p.ci === "fail" || p.review === "changes" || p.merge === "conflict" || openC(p).length) return "mine";
+  if (p.draft) return "draft";
+  if (p.review === "approved") return "merge";
+  return "waiting";
+}
+function flag(p) {
+  if ("flag" in p) return p.flag; // real data: computed by the server (src/mismatch.ts)
+  if (p.merged && p.status && !/live|complete|done|closed/i.test(p.status)) return `PR #${p.pr} is merged but ${p.ticket} is still “${p.status}”. Move the ticket.`;
+  if (!p.ticket) return `No ENGR ticket linked. Add the ID to the PR title or link it in Notion.`;
+  return null;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ciPill = p => p.ci === "pass" ? `<span class="pill ok"><i></i>Passing</span>` : p.ci === "fail" ? `<span class="pill bad"><i></i>Failing</span>` : `<span class="pill warn"><i></i>Running</span>`;
+// Approval is shown on its own pill, so it stays visible next to "Draft" or "N open comments".
+function revPill(p) {
+  const base = revPillBase(p);
+  return p.review === "approved" && !p.merged && !base.includes("Approved") ? base + `<span class="pill ok"><i></i>Approved</span>` : base;
+}
+function revPillBase(p) {
+  if (p.merged) return `<span class="pill acc"><i></i>Merged</span>`;
+  if (p.draft) return `<span class="pill"><i></i>Draft</span>`;
+  const oc = openC(p);
+  if (oc.length && p.review !== "changes") { const h = humanOpen(p).length; return `<span class="pill ${h ? "bad" : "warn"}" title="${h ? "Unresolved comments from people" : "Only bot comments are unresolved"}"><i></i><span class="t">${oc.length} open comment${oc.length > 1 ? "s" : ""}</span></span>`; }
+  if (p.review === "approved") return `<span class="pill ok"><i></i>Approved</span>`;
+  if (p.review === "changes") return `<span class="pill bad"><i></i>Changes requested</span>`;
+  const rs = p.reviewers, all = rs.map(r => "@" + r).join(", ");
+  if (!rs.length) return `<span class="pill warn"><i></i>Review required</span>`;
+  const txt = "Waiting review"; // names stay in the tooltip
+  return `<span class="pill warn" title="${esc(all)}"><i></i><span class="t">${txt}</span></span>`;
+}
+const STATUS_CLASS = ["", "warn", "blue", "orange", "", "ok"]; // by stageOf(): other, ready, in progress, reviewing, testing, live
+const PRIO_CLASS = ["bad", "bad", "orange", "warn", "ok", ""];
+let STATUSES = [];
+function statusSelect(p) {
+  const cur = p.status || "";
+  const names = STATUSES.includes(cur) || !cur ? STATUSES : [cur, ...STATUSES];
+  const opts = (names.length ? names : [cur || "No status"]).map(n => `<option value="${esc(n)}"${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
+  const off = !STATUSES.length ? " disabled" : "";
+  const tip = !STATUSES.length ? "Loading statuses…" : "Change the Notion status";
+  return `<select class="pill statussel ${STATUS_CLASS[stageOf(cur)] || ""}" data-status="${esc(p.ticket)}" data-from="${esc(cur)}" title="${tip}" aria-label="Status of ${esc(p.ticket)}"${off}>${opts}</select>`;
+}
+function iconHtml(p) {
+  if (!p.icon) return "";
+  return /^https?:/.test(p.icon) ? `<img class="ico" src="${esc(p.icon)}" alt="" referrerpolicy="no-referrer">` : `<span class="ico">${esc(p.icon)}</span>`;
+}
+function ctx(p) {
+  const lines = ["Context:"];
+  if (p.pr != null) lines.push("- PR #" + p.pr + ": " + p.title, "  " + p.url);
+  if (p.ticket) lines.push("- Ticket: " + p.ticket + " " + (p.ttitle || ""), "  " + (p.notion || "https://www.notion.so/" + p.ticket.toLowerCase()));
+  if (p.pr != null) lines.push("- CI: " + p.ci + ", review: " + p.review);
+  return lines.join("\n");
+}
+function reviewsBtn(p) {
+  const n = openC(p).length, h = humanOpen(p).length, fresh = newRev(p);
+  const dot = n && fresh ? `<i class="dot ${h ? "needs" : ""}" aria-hidden="true"></i>` : "";
+  const tip = n ? `${n} unresolved${h ? `, ${h} from people` : ", bots only"}${fresh ? ", new since you last looked" : ""}` : "";
+  return `<button class="btn" type="button" data-reviews="${p.pr}"${tip ? ` title="${esc(tip)}"` : ""}>${dot}Reviews${n ? " · " + n : ""}</button>`;
+}
+function row(p, inStack) {
+  if (inStack) return stackRow(p);
+  const f = flag(p);
+  const nurl = p.notion || (p.ticket ? "https://www.notion.so/" + p.ticket.toLowerCase() : "");
+  const prio = p.priority ? `<span class="pill ${PRIO_CLASS[prioNum(p)] || ""}" title="Notion priority">${esc(p.priority)}</span>` : `<span class="note">—</span>`;
+  const status = p.ticket ? statusSelect(p) : `<span class="pill warn" title="${esc(f || "No ENGR ticket linked")}">⚠ No ticket</span>`;
+  // Quiet by default; bright only where the next step is fixing it.
+  const wbtn = lane(p) === "mine" ? "btn primary" : "btn";
+  const prUrl = p.pr != null ? p.url : "";
+  const prName = p.pr != null ? esc((p.title || "").replace(/\s*\[ENGR-\d+\]\s*$/i, "")) : "";
+  // Ticket-driven: ticket title first, PR name below. PRs with no ticket lead with the PR.
+  const first = p.ticket
+    ? `<div class="head1"><a class="title" href="${nurl}" title="Open ${p.ticket} in Notion">${iconHtml(p)}${esc(p.ttitle || p.title)}</a> <span class="mono id">(${esc(p.ticket)})</span></div>`
+    : `<a class="title" href="${prUrl}" title="Open PR #${p.pr} on GitHub">${prName}</a>`;
+  const second = p.pr == null
+    ? `<div class="meta"><span class="note">No PR yet</span></div>`
+    : p.ticket
+      ? `<div class="meta"><a class="prn" href="${prUrl}" title="Open PR #${p.pr} on GitHub">${prName}</a><span class="mono">(#${p.pr})</span></div>`
+      : `<div class="meta"><span class="mono">(#${p.pr})</span></div>`;
+  const main = `<div class="main">${first}${second}${f && p.ticket ? `<div class="flag"><b>⚠</b><span>${esc(f)}</span></div>` : ""}</div>`;
+  if (p.pr == null) return `<div class="row">
+    <div class="cell">${prio}</div>
+    ${main}
+    <div class="cell">${status}</div>
+    <div class="cell"><span class="note">—</span></div>
+    <div class="cell"><span class="note">—</span></div>
+    <div class="side">${chatBtn(p)}<button class="${wbtn}" type="button" data-orca="${esc(p.ticket)}">Open</button></div>
+  </div>`;
+  return `<div class="row">
+    <div class="cell">${prio}</div>
+    ${main}
+    <div class="cell">${status}</div>
+    <div class="cell">${ciPill(p)}</div>
+    <div class="cell">${revPill(p)}</div>
+    <div class="side">
+      ${chatBtn(p)}
+      ${reviewsBtn(p)}
+      ${p.merged ? "" : `<button class="${wbtn}" type="button" data-orca="${p.pr}">Open</button>`}
+    </div>
+  </div>`;
+}
+
+/* Stacked PRs: several open PRs on one ticket render as one group, ordered by the "-N" in the title (else PR number). */
+const stackNo = p => { const m = /-(\d+)\s*:/.exec(p.title || ""); return m ? +m[1] : 1e6 + (p.pr || 0); };
+function stackRow(p) {
+  const prUrl = p.url;
+  const wbtn = lane(p) === "mine" ? "btn primary" : "btn";
+  const full = (p.title || "").replace(/\s*\[ENGR-\d+\]\s*$/i, "");
+  const name = esc(full.replace(/^[\w-]+(\([^)]*\))?!?:\s*/, "") || full);
+  const blocked = p.stackBlocked ? `<div class="flag"><b>⚠</b><span>Stacked on #${p.stackBlocked}, which is failing.</span></div>` : "";
+  return `<div class="row stk ${p.ci === "fail" ? "bad" : p.stackBlocked ? "warn" : ""}" data-i="${p.stackIdx}">
+    <div class="cell spine"><i></i></div>
+    <div class="main"><div class="head1"><span class="stkn" title="Position in the stack">${p.stackIdx}/${p.stackN}</span><a class="title" href="${prUrl}" title="${esc(full)}">${name}</a> <span class="mono id">(#${p.pr})</span></div>${blocked}</div>
+    <div class="cell"></div>
+    <div class="cell">${ciPill(p)}</div>
+    <div class="cell">${revPill(p)}</div>
+    <div class="side">${reviewsBtn(p)}${p.merged ? "" : `<button class="${wbtn}" type="button" data-orca="${p.pr}">Open</button>`}</div>
+  </div>`;
+}
+function stackGroup(list) {
+  const ps = [...list].sort((a, b) => stackNo(a) - stackNo(b));
+  let failing = null;
+  ps.forEach((p, i) => { p.stackIdx = i + 1; p.stackN = ps.length; });
+  ps.forEach(p => { p.stackBlocked = failing && p.ci !== "fail" ? failing : null; if (!failing && p.ci === "fail") failing = p.pr; });
+  const n = k => ps.filter(p => p.ci === k).length, d = ps.filter(p => p.draft).length;
+  const roll = [`${ps.length} stacked PRs`, n("pass") && `<span class="ok">${n("pass")} passing</span>`, n("fail") && `<span class="bad">${n("fail")} failing</span>`, d && `${d} draft`].filter(Boolean).join(" · ");
+  const h = ps[0], nurl = h.notion || "https://www.notion.so/" + h.ticket.toLowerCase();
+  const prio = h.priority ? `<span class="pill ${PRIO_CLASS[prioNum(h)] || ""}" title="Notion priority">${esc(h.priority)}</span>` : `<span class="note">—</span>`;
+  return `<div class="stack"><div class="row sh">
+    <div class="cell">${prio}</div>
+    <div class="main"><div class="head1"><a class="title" href="${nurl}" title="Open ${h.ticket} in Notion">${iconHtml(h)}${esc(h.ttitle || h.title)}</a> <span class="mono id">(${esc(h.ticket)})</span></div><div class="meta">${roll}</div></div>
+    <div class="cell">${statusSelect(h)}</div><div class="cell"></div><div class="cell"></div><div class="side"></div>
+  </div>${ps.map(stackRow).join("")}</div>`;
+}
+function rowsHtml(list) {
+  const by = new Map();
+  list.forEach(p => { if (p.ticket && p.pr != null && !p.merged) { if (!by.has(p.ticket)) by.set(p.ticket, []); by.get(p.ticket).push(p); } });
+  const done = new Set();
+  return list.map(p => {
+    const g = p.ticket && by.get(p.ticket);
+    if (!g || g.length < 2) return row(p);
+    if (done.has(p.ticket)) return "";
+    done.add(p.ticket); return stackGroup(g);
+  }).join("");
+}
+
+let active = null, filter = "all", query = "";
+
+/* Workflow order: Other -> Ready -> In Progress -> Reviewing -> Testing -> Live/Complete */
+const STAGES = [
+  /^(ready|refined|next up)$/i,
+  /^(in progress|changes requested by qa)$/i,
+  /^(reviewing|in review|pending merge)$/i,
+  /^(testing|in testing|ready to test|ready for release)$/i,
+  /^(live in prod|complete)/i
+];
+const stageOf = n => { const i = STAGES.findIndex(r => r.test(n)); return i < 0 ? 0 : i + 1; }; // 0 = Other
+const prioNum = p => { const m = /^P(\d)/.exec(p.priority || ""); return m ? +m[1] : 99; };
+const byPriority = (a, b) => prioNum(a) - prioNum(b) || b.pr - a.pr; // P0 first, unprioritised last, newest PR first
+const byStage = (a, b) => stageOf(a) - stageOf(b) || a.localeCompare(b);
+
+function visible() {
+  return DATA.filter(p => (filter === "all" || (filter === "mine-pr" && true) || (filter === "sprint" && p.sprint === "Sprint 130") || (filter === "unlinked" && !p.ticket) || (filter.startsWith("status:") && p.ticket && (p.status || "No status") === filter.slice(7))) && (!active || lane(p) === active) && matchesQuery(p));
+}
+/* Search: every word must appear in the PR title, ticket title, ticket key or PR number. */
+function matchesQuery(p) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = `${p.title || ""} ${p.ttitle || ""} ${p.ticket || ""} ${p.pr != null ? "#" + p.pr : ""}`.toLowerCase();
+  return words.every(w => hay.includes(w));
+}
+function skeleton() {
+  document.getElementById("strip").innerHTML = ATTENTION.map(a => `<div class="tile sk"><div class="n">&nbsp;</div><div class="l">${a.label}</div></div>`).join("");
+  document.getElementById("lanes").innerHTML = `<div class="card" aria-busy="true" aria-label="Loading">
+    <div class="row thead" aria-hidden="true"><div>Prio</div><div>Ticket</div><div>Status</div><div>CI</div><div>Review</div><div></div></div>
+    ${Array.from({ length: 6 }, () => `<div class="row sk" aria-hidden="true"><i class="b" style="width:34px;height:18px"></i><div><i class="b" style="width:55%"></i><i class="b" style="width:38%;margin-top:7px"></i></div><i class="b" style="width:80%;height:20px"></i><i class="b" style="width:70%;height:20px"></i><i class="b" style="width:80%;height:20px"></i><i class="b" style="width:100%;height:24px"></i></div>`).join("")}</div>`;
+}
+function render() {
+  if (!loaded && !loadFailed) { skeleton(); return; }
+  const all = DATA.filter(p => lane(p) !== "done");
+  document.getElementById("strip").innerHTML = ATTENTION.map(a => {
+    const n = all.filter(p => lane(p) === a.id).length;
+    return `<button class="tile${a.hot && n ? " hot" : ""}" type="button" data-a="${a.id}" aria-pressed="${active === a.id}" title="${a.hint}"><div class="n">${n}</div><div class="l">${a.label}</div></button>`;
+  }).join("");
+
+  const list = visible();
+  const sorted = [...list].sort((x, y) => (newRev(y) - newRev(x)) || prioNum(x) - prioNum(y) || stageOf(x.status || "") - stageOf(y.status || "") || (y.pr || 0) - (x.pr || 0));
+  const linked = sorted.filter(p => p.ticket), loose = sorted.filter(p => !p.ticket);
+  const main = linked.length ? `<div class="card">
+    <div class="row thead" aria-hidden="true"><div>Prio</div><div>Ticket</div><div>Status</div><div>CI</div><div>Review</div><div></div></div>
+    ${rowsHtml(linked)}</div>` : "";
+  // PRs with no ticket are chores to fix, not work to track: collapsed unless you filter to them.
+  const rest = loose.length ? `<details class="nt" id="nt"${looseOpen || filter === "unlinked" ? " open" : ""}><summary>PRs with no ticket · ${loose.length}</summary><div class="card">${loose.map(row).join("")}</div></details>` : "";
+  document.getElementById("lanes").innerHTML = main + rest || `<div class="card"><div class="empty">Nothing matches these filters.</div></div>`;
+  restoreSel();
+}
+let looseOpen = false;
+document.getElementById("lanes").addEventListener("toggle", e => { if (e.target.id === "nt") looseOpen = e.target.open; }, true);
+
+document.getElementById("strip").addEventListener("click", e => {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  active = active === b.dataset.a ? null : b.dataset.a; renderChips(); render();
+});
+function chips() {
+  const statuses = [...new Set(DATA.filter(p => p.ticket).map(p => p.status || "No status"))].sort(byStage);
+  return [["all", "All statuses"], ["unlinked", "PRs with no ticket"], ...statuses.map(n => ["status:" + n, n])];
+}
+/* One filter system: tiles pick a lane, the dropdown picks a status. Active ones show as removable tags. */
+function renderChips() {
+  if (filter.startsWith("status:") && !chips().some(c => c[0] === filter)) filter = "all"; // status vanished after a refresh
+  const opts = chips();
+  document.getElementById("statusf").innerHTML = opts.map(([id, l]) => `<option value="${esc(id)}"${filter === id ? " selected" : ""}>${esc(l)}</option>`).join("");
+  const tags = [];
+  if (active) tags.push(["lane", ATTENTION.find(a => a.id === active).label]);
+  if (filter !== "all") tags.push(["filter", opts.find(c => c[0] === filter)[1]]);
+  document.getElementById("tags").innerHTML = tags.map(([k, l]) => `<button class="tag" type="button" data-clear="${k}" title="Remove filter">${esc(l)} <span aria-hidden="true">×</span></button>`).join("") + (tags.length > 1 ? `<button class="clear" type="button" data-clear="all">Clear all</button>` : "");
+}
+/* Drawer: Orca message and PR review messages */
+const drawer = document.getElementById("drawer"), dTitle = document.getElementById("d-title"), dBody = document.getElementById("d-body"), dFoot = document.getElementById("d-foot");
+/* Chat only appears on rows whose worktree already has a Claude conversation (i.e. after "Work on this").
+   Badge: amber = needs you (a tool call is waiting, usually an approval), green = finished since you last looked, pulsing = working. */
+let CHATS = new Map();
+let WSROWS = new Set(); // rows that already have an Orca workspace
+const seenKey = id => "radar-seen:" + id;
+const seenAt = id => { try { return +localStorage.getItem(seenKey(id)) || 0; } catch { return 0; } };
+const markSeen = (id, t) => { try { localStorage.setItem(seenKey(id), String(t)); } catch { /* badge just stays */ } };
+function chatBadge(id) {
+  const c = CHATS.get(id); if (!c) return ["", ""];
+  if (c.state === "waiting") return ["needs", "Needs you: the agent is waiting on an answer or approval"];
+  if (c.state === "working") return ["working", "Working"];
+  if (c.lastRole === "assistant" && c.mtimeMs > seenAt(id)) return ["done", "Finished since you last looked"];
+  return ["", ""];
+}
+const wsBtn = p => WSROWS.has(String(p.pr ?? p.ticket)) ? `<button class="btn" type="button" data-open="${esc(String(p.pr ?? p.ticket))}" title="Go to this row's workspace in Orca">↗<span class="bl"> Workspace</span></button>` : "";
+const chatBtn = p => wsBtn(p); // the Chat button is gone; the workspace button stays
+async function refreshChats() {
+  try {
+    const r = await fetch("/api/chats"); if (!r.ok) return;
+    const body = await r.json();
+    const next = new Map(Object.entries(body.chats));
+    const wsNext = new Set(body.workspaces || []);
+    const wsChanged = [...wsNext].join("|") !== [...WSROWS].join("|");
+    WSROWS = wsNext;
+    const sig = m => [...m].map(([id, c]) => id + c.state + c.lastRole + c.mtimeMs).join("|");
+    const changed = sig(next) !== sig(CHATS);
+    CHATS = next;
+    if (changed || wsChanged) render();
+  } catch { /* buttons just stay as they are */ }
+}
+setInterval(() => { if (!document.hidden) refreshChats(); }, 10000);
+/* Small markdown subset. Everything is escaped first, so agent text can never inject HTML. */
+function inlineMd(s) {
+  // Park code spans first so **bold** can wrap them (and * inside code is left alone).
+  const codes = [];
+  const parked = s.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(`<code>${esc(c)}</code>`); return `\u0000${codes.length - 1}\u0000`; });
+  return esc(parked)
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\u0000(\d+)\u0000/g, (_, i) => codes[+i]);
+}
+function md(src) {
+  return src.split("```").map((seg, i) => {
+    if (i % 2) return `<pre><code>${esc(seg.replace(/^[^\n]*\n/, "").replace(/\n$/, ""))}</code></pre>`;
+    const out = []; let list = null, para = [];
+    const flushP = () => { if (para.length) out.push(`<p>${para.join("<br>")}</p>`); para = []; };
+    const flushL = () => { if (list) out.push(`<${list.t}>${list.items.join("")}</${list.t}>`); list = null; };
+    for (const line of seg.split("\n")) {
+      const li = /^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/.exec(line), h = /^#{1,6}\s+(.*)$/.exec(line);
+      if (li) { flushP(); const t = li[1] ? "ul" : "ol"; if (!list || list.t !== t) { flushL(); list = { t, items: [] }; } list.items.push(`<li>${inlineMd(li[3])}</li>`); }
+      else if (h) { flushP(); flushL(); out.push(`<h4>${inlineMd(h[1])}</h4>`); }
+      else if (!line.trim()) { flushP(); flushL(); }
+      else { flushL(); para.push(inlineMd(line)); }
+    }
+    flushP(); flushL();
+    return out.join("");
+  }).join("");
+}
+let chatTimer = null, chatToken = 0;
+let selId = null;
+/* render() rebuilds the rows, so put the highlight back on the row the open drawer belongs to */
+function restoreSel() {
+  if (drawer.hidden || selId == null) return;
+  const b = document.querySelector(`[data-chat="${CSS.escape(selId)}"], [data-orca="${CSS.escape(selId)}"], [data-reviews="${CSS.escape(selId)}"]`);
+  if (b) b.closest(".row").classList.add("sel");
+}
+let listScroll = 0;
+function closeDrawer() { clearInterval(chatTimer); drawer.hidden = true; requestAnimationFrame(() => window.scrollTo(0, listScroll)); document.body.classList.remove("docked"); document.querySelectorAll(".row.sel").forEach(r => r.classList.remove("sel")); }
+/* Chat: the agent conversation in this row's worktree, read from its Claude transcript. Polls while open. */
+function openChat(p, did) {
+  dTitle.textContent = "Chat · " + (p.pr != null ? "#" + p.pr : p.ticket);
+  dBody.innerHTML = `<div class="chat-state" id="chat-state">Loading…</div><div class="chat" id="chat"></div>`;
+  dFoot.className = "d-foot chatf";
+  dFoot.innerHTML = `<textarea id="chat-in" rows="2" aria-label="Reply to the agent" placeholder="Reply (Enter sends, Shift+Enter adds a line)"></textarea><button class="btn primary" type="button" id="chat-send">Send</button>`;
+  const stateEl = document.getElementById("chat-state"), box = document.getElementById("chat"), input = document.getElementById("chat-in"), sendBtn = document.getElementById("chat-send");
+  const mine = ++chatToken;
+  const live = () => mine === chatToken && !drawer.hidden && document.getElementById("chat") === box;
+  let transcript = [], sig = "", chain = Promise.resolve();
+  const pending = []; // my replies not yet in the transcript: { text, state: "sending" | "sent" | "failed", err }
+  const label = { working: "● Working", waiting: "● Waiting on you, answer in the terminal if it asks for approval", idle: "● Idle" };
+  const pendingHtml = (q, i) => `<div class="msg user pending ${q.state}"><div>${esc(q.text)}</div><div class="meta">${
+    q.state === "sending" ? `<span class="spin" aria-hidden="true"></span>Sending…`
+    : q.state === "sent" ? "✓ Sent, waiting for the agent to pick it up"
+    : `<span class="bad">Not sent: ${esc(q.err)}</span> <button class="linkbtn" type="button" data-retry="${i}">Retry</button> <button class="linkbtn" type="button" data-drop="${i}">Dismiss</button>`}</div></div>`;
+  function draw() {
+    const stick = dBody.scrollHeight - dBody.scrollTop - dBody.clientHeight < 80;
+    box.innerHTML = transcript.map(m => `<div class="msg ${m.role}"${m.role === "tool" ? ` title="${esc(m.text)}"` : ""}>${m.role === "assistant" ? md(m.text) : esc(m.text)}</div>`).join("") + pending.map(pendingHtml).join("");
+    if (stick) dBody.scrollTop = dBody.scrollHeight;
+  }
+  async function poll() {
+    try {
+      const r = await fetch("/api/chat?id=" + encodeURIComponent(did)); const b = await r.json();
+      if (!live()) return;
+      if (!r.ok) { stateEl.textContent = b.error || r.statusText; return; }
+      if (!b.worktree) { stateEl.textContent = "No worktree yet. Start one with “Open”."; return; }
+      if (!b.chat) { stateEl.textContent = `Worktree “${b.worktree}” has no Claude conversation yet.`; return; }
+      stateEl.textContent = `${label[b.chat.state]} · ${b.worktree}`;
+      if (b.chat.state === "idle") { markSeen(String(did), b.chat.mtimeMs); refreshChats(); }
+      transcript = b.chat.messages;
+      // A sent reply is done once it shows up as a user message.
+      const heard = new Set(transcript.filter(m => m.role === "user").slice(-20).map(m => m.text.trim().slice(0, 200)));
+      for (let i = pending.length - 1; i >= 0; i--) if (pending[i].state === "sent" && heard.has(pending[i].text.trim().slice(0, 200))) pending.splice(i, 1);
+      const last = transcript[transcript.length - 1];
+      const next = b.chat.session + transcript.length + (last ? last.text.length : 0) + pending.map(q => q.state).join();
+      if (next === sig) return;
+      sig = next; draw();
+    } catch (e) { if (live()) stateEl.textContent = "Could not load: " + e.message; }
+  }
+  async function deliver(q) {
+    q.state = "sending"; sig = ""; draw();
+    try {
+      const r = await fetch("/api/chat/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: String(did), message: q.text }) });
+      const b = await r.json(); if (!r.ok) throw new Error(b.error || r.statusText);
+      q.state = "sent";
+    } catch (e) { q.state = "failed"; q.err = e.message; }
+    if (!live()) return;
+    sig = ""; draw();
+    if (q.state === "sent") { setTimeout(poll, 1200); setTimeout(poll, 4000); }
+  }
+  function send() {
+    const text = input.value.trim(); if (!text) return;
+    input.value = ""; input.focus(); // the box is free again immediately; the bubble carries the progress
+    const q = { text, state: "sending", err: "" }; pending.push(q);
+    sig = ""; draw();
+    chain = chain.then(() => deliver(q)); // one at a time, so quick replies keep their order
+  }
+  box.addEventListener("click", e => {
+    const re = e.target.closest("[data-retry]"), dr = e.target.closest("[data-drop]");
+    if (re) { const q = pending[+re.dataset.retry]; chain = chain.then(() => deliver(q)); }
+    else if (dr) { pending.splice(+dr.dataset.drop, 1); sig = ""; draw(); }
+  });
+  sendBtn.onclick = send;
+  input.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
+  poll(); clearInterval(chatTimer); chatTimer = setInterval(poll, 3000);
+  input.focus();
+}
+function openDrawer(kind, n, btn, preset) {
+  const p = DATA.find(x => String(x.pr ?? x.ticket) === String(n));
+  document.querySelectorAll(".row.sel").forEach(r => r.classList.remove("sel"));
+  btn.closest(".row").classList.add("sel"); selId = String(n);
+  clearInterval(chatTimer); dFoot.className = "d-foot";
+  if (drawer.hidden) listScroll = window.scrollY;
+  drawer.hidden = false; document.body.classList.add("docked");
+  if (kind === "chat") { openChat(p, p.pr ?? p.ticket); return; }
+  if (kind === "orca") {
+    const key = p.ticket || "pr-" + p.pr, did = p.pr ?? p.ticket;
+    let existing = null;
+    dTitle.textContent = "Work on " + (p.pr != null ? "#" + p.pr : p.ticket);
+    const wtHtml = () => `<div class="wt">${existing ? `<span class="pill ok"><i></i>Existing</span><span class="mono">${esc(existing)}</span>` : `<span class="pill acc"><i></i>New</span><span class="mono">${esc(key.toLowerCase())}</span>`}
+        <span class="note">${existing ? "Reused. Orca opens a new agent there and runs the message." : (p.pr != null ? "Created on the PR branch" : "Created from main") + ", then runs the message."}</span></div>`;
+    dBody.innerHTML = `
+      <div class="lbl">Worktree</div>
+      <div id="wt-slot">${wtHtml()}</div>
+      <div class="lbl">Message</div>
+      <textarea id="msg" aria-label="Message to send">${esc((preset || "/sunny-captain I need you to ") + "\n\n" + ctx(p))}</textarea>`;
+    dFoot.innerHTML = `<button class="btn" type="button" id="d-cancel">Cancel</button><button class="btn primary" type="button" id="d-send">Send to Orca</button>`;
+    document.getElementById("d-cancel").onclick = closeDrawer;
+    fetch("/api/orca/worktree?id=" + encodeURIComponent(did)).then(r => r.json()).then(w => {
+      if (drawer.hidden || !document.getElementById("wt-slot")) return;
+      existing = w.existing ? w.existing.name : null;
+      document.getElementById("wt-slot").innerHTML = wtHtml();
+    }).catch(() => {});
+    document.getElementById("d-send").onclick = async () => {
+      const msg = document.getElementById("msg").value;
+      const send = document.getElementById("d-send");
+      send.disabled = true; send.textContent = "Sending…";
+      try {
+        const r = await fetch("/api/orca/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: String(did), message: msg }) });
+        const body = await r.json();
+        if (!r.ok) throw new Error(body.error || r.statusText);
+        dFoot.innerHTML = `<span class="sent">Sent to ${body.action === "reused" ? "existing" : "new"} worktree “${esc(body.worktree)}”.</span>`;
+        [3000, 8000, 15000].forEach(ms => setTimeout(refreshChats, ms)); // the new conversation file appears once the agent starts
+        // /sunny-ship starts the work: move the ticket to In progress (never backwards from In progress or later).
+        const inProg = STATUSES.find(s => /^in progress$/i.test(s));
+        if (/sunny-ship/i.test(msg) && p.ticket && inProg && stageOf(p.status || "") < 2) {
+          setStatus(p.ticket, inProg, p.status).then(() => load(true)).catch(err => toast("Status not changed: " + err.message, { err: true }));
+        }
+      } catch (e) {
+        send.disabled = false; send.textContent = "Send to Orca";
+        dFoot.insertAdjacentHTML("afterbegin", `<span class="note" role="alert">${esc(e.message)}</span>`);
+      }
+    };
+    const m = document.getElementById("msg"); m.focus(); m.setSelectionRange(m.value.indexOf("\n"), m.value.indexOf("\n"));
+  } else {
+    const list = REVIEWS[n] || [];
+    markSeen(revSeenKey(p), Date.now());
+    btn?.querySelector?.(".dot")?.remove();
+    dTitle.textContent = "Reviews on #" + p.pr;
+    const hunk = (h, where) => { const lang = langOf(where); return h ? `<pre class="hunk">${h.split("\n").map(l => { const d = l[0] === "+" || l[0] === "-" || l[0] === " " ? l[0] : ""; return `<span class="${d === "+" ? "add" : d === "-" ? "del" : ""}">${esc(d)}${highlight(l.slice(d.length), lang) || " "}</span>`; }).join("")}</pre>` : ""; };
+    const ui = { open: new Set(), drafts: {}, busy: new Set(), err: {}, pick: null, reacting: new Set() };
+    const EMOJI = {THUMBS_UP:"👍",THUMBS_DOWN:"👎",LAUGH:"😄",HOORAY:"🎉",CONFUSED:"😕",HEART:"❤️",ROCKET:"🚀",EYES:"👀"};
+    const reactBar = (cid, rs) => !cid ? "" : `<div class="reacts">${(rs || []).map(r => `<button class="rx${r.mine ? " mine" : ""}" type="button" data-react="${esc(cid)}" data-content="${r.content}" data-on="${r.mine ? 0 : 1}" title="${r.mine ? "Remove your reaction" : "React"}">${EMOJI[r.content]} ${r.n}</button>`).join("")}<button class="rx add" type="button" data-pick="${esc(cid)}" title="Add reaction" aria-label="Add reaction"${ui.reacting.has(cid) ? ' disabled aria-busy="true"' : ""}>${ui.reacting.has(cid) ? '<span class="spin" aria-hidden="true"></span>' : "☺+"}</button>${ui.pick === cid ? `<span class="rx-pop">${Object.keys(EMOJI).map(k => `<button class="rx" type="button" data-react="${esc(cid)}" data-content="${k}" data-on="1">${EMOJI[k]}</button>`).join("")}</span>` : ""}</div>`;
+    const card = (c, i) => {
+      const t = c.thread, k = t || c.rid, composing = t && ui.open.has(t), busy = k && ui.busy.has(k);
+      return `<div class="cmt${c.resolved ? " resolved" : ""}" data-i="${i}">
+        <div class="who"><b>@${esc(c.who)}</b><span class="pill ${c.state === "Approved" ? "ok" : c.state === "Changes requested" ? "bad" : ""}">${esc(c.state)}</span><span>${esc(c.at)}</span>${!c.resolved && ME && c.last === ME && c.thread ? "<span>waiting on @" + esc(c.who) + "</span>" : ""}${c.resolved ? '<span class="rs">✓ resolved</span>' : ""}</div>
+        ${c.where ? `<div class="where">${esc(c.where)}</div>` : ""}${hunk(c.hunk, c.where)}<div class="md-body">${md(c.text)}</div>${reactBar(c.cid, c.reactions)}
+        ${(c.replies || []).map(r => `<div class="reply"><div class="who"><b>@${esc(r.who)}</b><span>${esc(r.at)}</span></div><div class="md-body">${md(r.text)}</div>${reactBar(r.cid, r.reactions)}</div>`).join("")}
+        ${composing ? `<div class="composer"><textarea data-draft="${i}" placeholder="Reply to @${esc(c.who)}…"${busy ? " disabled" : ""}>${esc(ui.drafts[t] || "")}</textarea>
+          <div class="acts"><button class="btn primary" type="button" data-send="${i}"${busy ? " disabled" : ""}>${busy ? "Sending…" : "Reply"}</button>${c.resolved ? "" : `<button class="btn" type="button" data-send="${i}" data-resolve="1"${busy ? " disabled" : ""}>Reply &amp; resolve</button>`}<button class="btn" type="button" data-cancel="${i}"${busy ? " disabled" : ""}>Cancel</button></div></div>` : ""}
+        ${ui.err[k] ? `<div class="rerr" role="alert">Failed: ${esc(ui.err[k])}</div>` : ""}
+        <div class="acts">${c.resolved ? "" : `<button class="btn" type="button" data-fix="${i}">Fix this in Orca</button>`}${t && !composing ? `<button class="btn" type="button" data-reply="${i}">Reply</button>` : ""}${k && !composing ? `<button class="btn" type="button" data-toggle="${i}"${busy ? " disabled" : ""}>${busy ? "Working…" : c.resolved ? "Reopen" : "Resolve"}</button>` : ""}</div></div>`;
+    };
+    const draw = () => { dBody.innerHTML = list.length ? list.map(card).join("") : `<div class="empty">No review messages yet.</div>`; };
+    draw();
+    const act = async (c, path, payload) => {
+      const t = c.thread || c.rid; ui.busy.add(t); delete ui.err[t]; draw();
+      try {
+        const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thread: c.thread, review: c.rid, ...payload }) });
+        const b = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(b.error || r.statusText);
+        ui.open.delete(t); delete ui.drafts[t];
+        const rv = await fetch("/api/reviews?refresh").then(x => x.ok ? x.json() : null).catch(() => null);
+        if (rv) { REVIEWS = rv; render(); }
+        toast(payload.body ? (payload.resolve ? "Replied and resolved" : "Replied") : payload.resolved === false ? "Reopened" : "Resolved");
+        if (selId === String(n) && !drawer.hidden) openDrawer("reviews", n, btn);
+        return;
+      } catch (e) { ui.err[t] = e.message; }
+      ui.busy.delete(t); draw();
+    };
+    const react = async (cid, content, on) => {
+      ui.pick = null; ui.reacting.add(cid); draw();
+      try {
+        const r = await fetch("/api/reviews/react", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ comment: cid, content, on }) });
+        const b = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(b.error || r.statusText);
+        const rv = await fetch("/api/reviews?refresh").then(x => x.ok ? x.json() : null).catch(() => null);
+        if (rv) { REVIEWS = rv; render(); }
+        if (selId === String(n) && !drawer.hidden) openDrawer("reviews", n, btn); else { ui.reacting.delete(cid); draw(); }
+        return;
+      } catch (e) { toast("Reaction failed: " + e.message, { err: true }); }
+      ui.reacting.delete(cid); draw();
+    };
+    dBody.oninput = e => { const d = e.target.closest("[data-draft]"); if (d) ui.drafts[list[+d.dataset.draft].thread] = d.value; };
+    dBody.onclick = e => {
+      const g = k => { const el = e.target.closest(`[data-${k}]`); return el && list[+el.dataset[k]]; };
+      let c;
+      const pk = e.target.closest("[data-pick]"), rx = e.target.closest("[data-react]");
+      if (pk) { ui.pick = ui.pick === pk.dataset.pick ? null : pk.dataset.pick; draw(); return; }
+      if (rx) { react(rx.dataset.react, rx.dataset.content, rx.dataset.on === "1"); return; }
+      if ((c = g("fix"))) openDrawer("orca", n, btn, `/sunny-pr-comments Address this review comment from @${c.who}${c.where ? " on " + c.where : ""}: "${c.text}" `);
+      else if ((c = g("reply"))) { ui.open.add(c.thread); draw(); dBody.querySelector(`[data-draft="${list.indexOf(c)}"]`)?.focus(); }
+      else if ((c = g("cancel"))) { ui.open.delete(c.thread); delete ui.err[c.thread]; draw(); }
+      else if ((c = g("toggle"))) act(c, "/api/reviews/resolve", { resolved: !c.resolved });
+      else if ((c = g("send"))) {
+        const text = (ui.drafts[c.thread] || "").trim();
+        if (!text) { ui.err[c.thread] = "Write a reply first."; draw(); return; }
+        act(c, "/api/reviews/reply", { body: text, resolve: !!e.target.closest("[data-resolve]") });
+      }
+    };
+    const open = list.filter(c => !c.resolved).length;
+    const reviewers = [...new Set(list.filter(c => !BOT.test(c.who) && c.who !== ME && c.who !== "ghost").map(c => c.who))];
+    dFoot.innerHTML = `${reviewers.length ? `<div class="rereq"><span>Ask to review again</span>${reviewers.map(w => `<button class="btn" type="button" data-rereq="${esc(w)}" title="Re-request review from @${esc(w)}">↻ @${esc(w)}</button>`).join("")}</div>` : ""}<a class="btn" href="${esc(p.url)}">Open on GitHub</a>
+      <button class="btn" type="button" id="d-work">Open</button>
+      ${open ? `<button class="btn primary" type="button" id="d-fix">Address ${open} in Orca</button>` : ""}`;
+    dFoot.querySelectorAll("[data-rereq]").forEach(b => b.onclick = async () => {
+      const who = b.dataset.rereq; b.disabled = true; b.textContent = "Requesting…";
+      try {
+        const r = await fetch("/api/reviews/rerequest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pr: p.pr, login: who }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || r.statusText);
+        b.textContent = "✓ @" + who; load(false);
+      } catch (e) { b.disabled = false; b.textContent = "↻ @" + who; toast("Could not re-request: " + e.message, { err: true }); }
+    });
+    document.getElementById("d-work").onclick = () => openDrawer("orca", n, btn);
+    const f = document.getElementById("d-fix");
+    if (f) f.onclick = () => openDrawer("orca", n, btn, `/sunny-pr-comments Address all ${open} unresolved review comments on PR #${p.pr}. `);
+  }
+}
+document.getElementById("lanes").addEventListener("click", e => {
+  const w = e.target.closest("[data-open]");
+  if (w) {
+    w.disabled = true;
+    fetch("/api/orca/open", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: w.dataset.open }) })
+      .then(async r => { const b = await r.json(); if (!r.ok) throw new Error(b.error || r.statusText); })
+      .catch(err => toast("Could not open workspace: " + err.message, { err: true }))
+      .finally(() => { w.disabled = false; });
+    return;
+  }
+  const o = e.target.closest("[data-orca]"), r = e.target.closest("[data-reviews]"), c = e.target.closest("[data-chat]");
+  if (c) openDrawer("chat", c.dataset.chat, c);
+  else if (o) openDrawer("orca", o.dataset.orca, o);
+  else if (r) openDrawer("reviews", r.dataset.reviews, r);
+});
+document.getElementById("d-close").addEventListener("click", closeDrawer);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+
+const qEl = document.getElementById("q");
+qEl.addEventListener("input", () => { query = qEl.value; render(); });
+qEl.addEventListener("keydown", e => { if (e.key === "Escape" && qEl.value) { qEl.value = ""; query = ""; render(); e.stopPropagation(); } });
+document.getElementById("statusf").addEventListener("change", e => { filter = e.target.value; renderChips(); render(); });
+document.getElementById("tags").addEventListener("click", e => {
+  const b = e.target.closest("[data-clear]"); if (!b) return;
+  if (b.dataset.clear !== "filter") active = null;
+  if (b.dataset.clear !== "lane") filter = "all";
+  renderChips(); render();
+});
+renderChips();
+let loading = false, lastLoad = 0;
+async function load(force) {
+  if (loading) return;
+  loading = true;
+  const btn = document.getElementById("refresh"), upd = document.getElementById("updated");
+  btn.disabled = true; btn.textContent = "↻ Refreshing…";
+  if (!loaded) { loadFailed = false; skeleton(); }
+  const q = force ? "?refresh" : "";
+  try {
+    const r = await fetch("/api/prs" + q);
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error || r.statusText);
+    // Nothing to action once live/complete; a merged PR is noise when its ticket has another unmerged row.
+    const openKeys = new Set(body.filter(p => !p.merged && p.ticket).map(p => p.ticket));
+    loaded = true; loadFailed = false;
+    DATA = body.filter(p => !/^(live in prod|complete)/i.test(p.status || "") && !(p.merged && p.ticket && openKeys.has(p.ticket)));
+    REVIEWS = {};
+    renderChips();
+    render();
+    lastLoad = Date.now();
+    upd.textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    refreshChats();
+    fetch("/api/reviews" + q).then(x => x.ok ? x.json() : null).then(rv => { if (rv) { REVIEWS = rv; render(); } }).catch(() => {});
+  } catch (e) {
+    if (!loaded) { loadFailed = true; document.getElementById("lanes").innerHTML = `<div class="card"><div class="empty">Could not load PRs: ${esc(e.message)}</div></div>`; }
+    upd.textContent = "Refresh failed: " + e.message;
+  } finally {
+    loading = false; btn.disabled = false; btn.textContent = "↻ Refresh";
+  }
+}
+
+const toastEl = document.createElement("div"); toastEl.id = "toast"; toastEl.hidden = true; document.body.appendChild(toastEl);
+let toastTimer;
+function toast(msg, { err = false, undo = null, busy = false } = {}) {
+  toastEl.className = err ? "err" : "";
+  toastEl.textContent = "";
+  if (busy) { const sp = document.createElement("span"); sp.className = "spin"; toastEl.append(sp); }
+  toastEl.append(msg);
+  if (undo) { const b = document.createElement("button"); b.type = "button"; b.textContent = "Revert"; b.onclick = undo; toastEl.append(b); }
+  toastEl.hidden = false; clearTimeout(toastTimer);
+  if (!busy) toastTimer = setTimeout(() => { toastEl.hidden = true; }, 10000);
+}
+async function setStatus(ticket, status, from) {
+  toast(`${ticket}: updating Notion…`, { busy: true });
+  const r = await fetch("/api/notion/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticket, status }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || r.statusText);
+  toast(`${ticket}: ${from || "No status"} → ${status}`, { undo: () => setStatus(ticket, from, status).then(() => load(true)).catch(e => toast("Revert failed: " + e.message, { err: true })) });
+}
+document.getElementById("lanes").addEventListener("change", async e => {
+  const sel = e.target.closest("select[data-status]"); if (!sel) return;
+  sel.disabled = true; sel.classList.add("busy");
+  try { await setStatus(sel.dataset.status, sel.value, sel.dataset.from); }
+  catch (err) { toast("Status not changed: " + err.message, { err: true }); }
+  load(true);
+});
+fetch("/api/me").then(x => x.ok ? x.json() : null).then(b => { if (b?.login) { ME = b.login; render(); } }).catch(() => {});
+fetch("/api/statuses").then(x => x.ok ? x.json() : null).then(b => { if (b?.statuses?.length) { STATUSES = b.statuses; render(); } }).catch(() => {});
+document.getElementById("refresh").addEventListener("click", () => load(true));
+load(false);
+
+/* Auto-refresh: every 15 min while the tab is visible, and when switching back to a tab that is >60 s stale. */
+const POLL_MS = 15 * 60_000, STALE_MS = 60_000;
+function autoRefresh(minAge) {
+  if (document.hidden || loading || Date.now() - lastLoad < minAge) return;
+  if (!drawer.hidden || document.querySelector("select.busy")) return; // don't disturb an open sidebar or a write in flight
+  load(true);
+}
+setInterval(() => autoRefresh(POLL_MS - 5_000), POLL_MS);
+document.addEventListener("visibilitychange", () => autoRefresh(STALE_MS));
+</script>

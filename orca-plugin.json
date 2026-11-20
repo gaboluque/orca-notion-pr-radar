@@ -1,0 +1,85 @@
+{
+  "manifestVersion": 2,
+  "id": "pr-radar",
+  "name": "PR Radar",
+  "version": "0.1.0",
+  "description": "One priority-sorted table of your GitHub PRs and Notion Kanban tickets, with review handling, an agent chat and one-click Orca workspaces.",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "settings": [
+      {
+        "key": "engineerName",
+        "title": "Your name in Notion",
+        "description": "Only tickets whose Engineers include this name are listed. Empty: the panel asks on first run.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "project",
+        "title": "Orca project",
+        "description": "Name of the Orca project (repository) that new workspaces are created in. Empty: the panel asks on first run.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "notionDb",
+        "title": "Notion Kanban database",
+        "description": "Id or URL of the Kanban board database (a data source id works too). Empty: the panel asks on first run.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "repo",
+        "title": "GitHub repo",
+        "description": "owner/name of the repository whose PRs are listed. Empty: the panel asks on first run.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "agent",
+        "title": "Agent",
+        "description": "Agent started in a workspace for Work on this and Address in Orca.",
+        "type": "string",
+        "default": "claude"
+      },
+      {
+        "key": "viewIds",
+        "title": "Notion view ids",
+        "description": "Comma-separated saved views whose tickets without a PR are listed. Empty: only tickets of your PRs are listed.",
+        "type": "string",
+        "default": ""
+      }
+    ],
+    "panels": [
+      {
+        "id": "pr-radar",
+        "title": "PR Radar",
+        "icon": "gauge",
+        "entry": "panel/index.html"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "secrets:own"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "terminal:send"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "pr-radar-plugin",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "orca plugin test .", "check": "orca plugin validate . && tsc -p ." },
+  "devDependencies": { "@types/node": "^24.0.0", "typescript": "^5.9.0" }
+}
