@@ -1,0 +1,22 @@
+{
+  "baseBranch": "main",
+  "apps": [
+    {
+      "name": "plugin",
+      "path": ".",
+      "requires": "",
+      "checks": [
+        { "name": "validate", "run": "npx orca plugin validate ." },
+        { "name": "typecheck", "run": "npx tsc -p ." },
+        { "name": "test", "run": "npx orca plugin test ." }
+      ]
+    }
+  ],
+  "policy": {
+    "askBeforeEditing": [],
+    "trustedReviewBots": []
+  },
+  "worktree": { "mode": "git", "root": "../pr-radar-plugin-worktrees" },
+  "review": { "botRounds": 0 },
+  "monitoring": { "tool": "" }
+}
