@@ -35,6 +35,8 @@ h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
 .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border: 1px solid var(--line); background: var(--surface); border-radius: 99px; padding: 4px 11px; cursor: pointer; font-size: 13px; color: var(--muted); }
+.chip:disabled { cursor: default; opacity: .5; }
+.chip.busy { opacity: 1; display: inline-flex; align-items: center; gap: 6px; border-color: var(--accent); color: var(--accent); }
 .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
 .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
@@ -686,7 +688,7 @@ function render() {
     <div class="row thead" aria-hidden="true"><div>Prio</div><div>Ticket</div><div>Status</div><div>CI</div><div>Review</div><div></div></div>
     ${rowsHtml(linked)}</div>` : "";
   // PRs with no ticket are chores to fix, not work to track: collapsed unless you filter to them.
-  const rest = loose.length ? `<details class="nt" id="nt"${looseOpen || filter === "unlinked" ? " open" : ""}><summary>PRs with no ticket · ${loose.length}</summary><div class="card">${loose.map(row).join("")}</div></details>` : "";
+  const rest = loose.length ? `<details class="nt" id="nt"${looseOpen || filter === "unlinked" ? " open" : ""}><summary>PRs with no ticket · ${loose.length}</summary><div class="card">${loose.map(p => row(p)).join("")}</div></details>` : "";
   document.getElementById("lanes").innerHTML = main + rest || `<div class="card"><div class="empty">Nothing matches these filters.</div></div>`;
   restoreSel();
 }
@@ -863,11 +865,23 @@ function openDrawer(kind, n, btn, preset) {
     dTitle.textContent = "Work on " + (p.pr != null ? "#" + p.pr : p.ticket);
     const wtHtml = () => `<div class="wt">${existing ? `<span class="pill ok"><i></i>Existing</span><span class="mono">${esc(existing)}</span>` : `<span class="pill acc"><i></i>New</span><span class="mono">${esc(key.toLowerCase())}</span>`}
         <span class="note">${existing ? "Reused. Orca opens a new agent there and runs the message." : (p.pr != null ? "Created on the PR branch" : "Created from main") + ", then runs the message."}</span></div>`;
+    const N = p.pr != null ? "#" + p.pr : p.ticket;
+    const QA = (p.pr != null ? [
+      ["Triage comments", `/shipcrew:triage-comments ${p.pr}`],
+      ["Fix review comments", `/shipcrew:ship fix ${p.pr}`],
+      ["Review the PR", `/shipcrew:review ${p.pr}`],
+      ["Fix failing CI", `/shipcrew:ship Check why CI is failing on PR #${p.pr} (gh pr checks), fix it, and push.`],
+      ["Resolve conflicts", `/shipcrew:ship Rebase PR #${p.pr} on main, resolve any conflicts, and push.`],
+    ] : [
+      ["Start the ticket", `/shipcrew:ship ${p.ticket}`],
+    ]);
     dBody.innerHTML = `
+      <div class="lbl">Quick actions · click to send</div>
+      <div class="chips qa">${QA.map((a, i) => `<button class="chip" type="button" data-qa="${i}">${esc(a[0])}</button>`).join("")}</div>
       <div class="lbl">Worktree</div>
       <div id="wt-slot">${wtHtml()}</div>
       <div class="lbl">Message</div>
-      <textarea id="msg" aria-label="Message to send">${esc((preset || "/sunny-captain I need you to ") + "\n\n" + ctx(p))}</textarea>`;
+      <textarea id="msg" aria-label="Message to send">${esc((preset || "/shipcrew:ship I need you to ") + "\n\n" + ctx(p))}</textarea>`;
     dFoot.innerHTML = `<button class="btn" type="button" id="d-cancel">Cancel</button><button class="btn primary" type="button" id="d-send">Send to Orca</button>`;
     document.getElementById("d-cancel").onclick = closeDrawer;
     fetch("/api/orca/worktree?id=" + encodeURIComponent(did)).then(r => r.json()).then(w => {
@@ -875,26 +889,32 @@ function openDrawer(kind, n, btn, preset) {
       existing = w.existing ? w.existing.name : null;
       document.getElementById("wt-slot").innerHTML = wtHtml();
     }).catch(() => {});
-    document.getElementById("d-send").onclick = async () => {
-      const msg = document.getElementById("msg").value;
+    const sendMsg = async (msg, chip) => {
       const send = document.getElementById("d-send");
+      document.querySelectorAll(".qa .chip").forEach(b => b.disabled = true);
+      if (chip) { chip.classList.add("busy"); chip.setAttribute("aria-busy", "true"); chip.insertAdjacentHTML("afterbegin", '<span class="spin" aria-hidden="true"></span>'); }
+      send.disabled = true; send.textContent = "Sending…";
       send.disabled = true; send.textContent = "Sending…";
       try {
         const r = await fetch("/api/orca/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: String(did), message: msg }) });
         const body = await r.json();
         if (!r.ok) throw new Error(body.error || r.statusText);
-        dFoot.innerHTML = `<span class="sent">Sent to ${body.action === "reused" ? "existing" : "new"} worktree “${esc(body.worktree)}”.</span>`;
+        toast(`Sent to ${body.action === "reused" ? "existing" : "new"} worktree “${body.worktree}”.`);
+        closeDrawer();
         [3000, 8000, 15000].forEach(ms => setTimeout(refreshChats, ms)); // the new conversation file appears once the agent starts
-        // /sunny-ship starts the work: move the ticket to In progress (never backwards from In progress or later).
+        // /shipcrew:ship starts the work: move the ticket to In progress (never backwards from In progress or later).
         const inProg = STATUSES.find(s => /^in progress$/i.test(s));
-        if (/sunny-ship/i.test(msg) && p.ticket && inProg && stageOf(p.status || "") < 2) {
+        if (/shipcrew:ship/i.test(msg) && p.ticket && inProg && stageOf(p.status || "") < 2) {
           setStatus(p.ticket, inProg, p.status).then(() => load(true)).catch(err => toast("Status not changed: " + err.message, { err: true }));
         }
       } catch (e) {
         send.disabled = false; send.textContent = "Send to Orca";
+        document.querySelectorAll(".qa .chip").forEach(b => { b.disabled = false; b.classList.remove("busy"); b.removeAttribute("aria-busy"); b.querySelector(".spin")?.remove(); });
         dFoot.insertAdjacentHTML("afterbegin", `<span class="note" role="alert">${esc(e.message)}</span>`);
       }
     };
+    document.getElementById("d-send").onclick = () => sendMsg(document.getElementById("msg").value);
+    document.querySelectorAll(".qa .chip").forEach(b => b.onclick = () => sendMsg(QA[+b.dataset.qa][1] + "\n\n" + ctx(p), b));
     const m = document.getElementById("msg"); m.focus(); m.setSelectionRange(m.value.indexOf("\n"), m.value.indexOf("\n"));
   } else {
     const list = REVIEWS[n] || [];
@@ -953,7 +973,7 @@ function openDrawer(kind, n, btn, preset) {
       const pk = e.target.closest("[data-pick]"), rx = e.target.closest("[data-react]");
       if (pk) { ui.pick = ui.pick === pk.dataset.pick ? null : pk.dataset.pick; draw(); return; }
       if (rx) { react(rx.dataset.react, rx.dataset.content, rx.dataset.on === "1"); return; }
-      if ((c = g("fix"))) openDrawer("orca", n, btn, `/sunny-pr-comments Address this review comment from @${c.who}${c.where ? " on " + c.where : ""}: "${c.text}" `);
+      if ((c = g("fix"))) openDrawer("orca", n, btn, `/shipcrew:triage-comments Address this review comment from @${c.who}${c.where ? " on " + c.where : ""}: "${c.text}" `);
       else if ((c = g("reply"))) { ui.open.add(c.thread); draw(); dBody.querySelector(`[data-draft="${list.indexOf(c)}"]`)?.focus(); }
       else if ((c = g("cancel"))) { ui.open.delete(c.thread); delete ui.err[c.thread]; draw(); }
       else if ((c = g("toggle"))) act(c, "/api/reviews/resolve", { resolved: !c.resolved });
@@ -979,7 +999,7 @@ function openDrawer(kind, n, btn, preset) {
     });
     document.getElementById("d-work").onclick = () => openDrawer("orca", n, btn);
     const f = document.getElementById("d-fix");
-    if (f) f.onclick = () => openDrawer("orca", n, btn, `/sunny-pr-comments Address all ${open} unresolved review comments on PR #${p.pr}. `);
+    if (f) f.onclick = () => openDrawer("orca", n, btn, `/shipcrew:triage-comments Address all ${open} unresolved review comments on PR #${p.pr}. `);
   }
 }
 document.getElementById("lanes").addEventListener("click", e => {
@@ -1023,10 +1043,10 @@ async function load(force) {
     const r = await fetch("/api/prs" + q);
     const body = await r.json();
     if (!r.ok) throw new Error(body.error || r.statusText);
-    // Nothing to action once live/complete; a merged PR is noise when its ticket has another unmerged row.
+    // Nothing to action once live/complete; a merged PR is noise when it has no ticket or its ticket has another unmerged row.
     const openKeys = new Set(body.filter(p => !p.merged && p.ticket).map(p => p.ticket));
     loaded = true; loadFailed = false;
-    DATA = body.filter(p => !/^(live in prod|complete)/i.test(p.status || "") && !(p.merged && p.ticket && openKeys.has(p.ticket)));
+    DATA = body.filter(p => !/^(live in prod|complete)/i.test(p.status || "") && !(p.merged && !p.ticket) && !(p.merged && p.ticket && openKeys.has(p.ticket)));
     REVIEWS = {};
     renderChips();
     render();
