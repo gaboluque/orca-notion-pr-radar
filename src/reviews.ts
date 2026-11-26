@@ -146,7 +146,13 @@ export async function fetchReviews(repo: string, numbers: number[]): Promise<Rec
       { maxBuffer: 32 * 1024 * 1024 },
     ));
   } catch (e) {
-    throw new Error(`gh graphql failed: ${((e as { stderr?: string }).stderr ?? "").trim() || String(e)}`);
+    // gh exits non-zero when any one alias errors (e.g. a PR that no longer resolves) but still prints the data
+    // for the rest: keep it, so one bad PR does not blank the reviews of every other PR.
+    const partial = (e as { stdout?: string }).stdout;
+    if (!partial || !(JSON.parse(partial)?.data?.repository)) {
+      throw new Error(`gh graphql failed: ${((e as { stderr?: string }).stderr ?? "").trim() || String(e)}`);
+    }
+    stdout = partial;
   }
   const repoData = JSON.parse(stdout).data.repository as Record<string, GqlPr | null>;
   const out: Record<number, ReviewItem[]> = {};

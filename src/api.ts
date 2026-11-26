@@ -66,6 +66,9 @@ export function parseSetup(key: SetupField | "viewIds", raw: string): string {
   return v;
 }
 
+/** Plain JSON only: drops `undefined` fields (the host's request channel rejects the whole reply otherwise). */
+export const plain = (body: unknown): unknown => (body === undefined ? null : JSON.parse(JSON.stringify(body)));
+
 export function createApi(env: Env) {
   let cache: { at: number; data: unknown } | null = null;
   let reviewCache: { at: number; data: unknown } | null = null;
@@ -210,7 +213,8 @@ export function createApi(env: Env) {
     return (await prs(false)).some((p) => p.pr === pr && !p.merged);
   }
 
-  const ok = (body: unknown): Res => ({ status: 200, body });
+  // The host's request channel only carries plain JSON: an `undefined` field (e.g. `rid` on an approval) fails the whole reply.
+  const ok = (body: unknown): Res => ({ status: 200, body: plain(body) });
 
   async function route(r: Req): Promise<Res> {
     const { method, path, query, body } = r;

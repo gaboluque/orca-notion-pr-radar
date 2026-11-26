@@ -1,6 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { createApi, NEED_SETUP, NO_TOKEN, type Env } from "./api.ts";
+import { createApi, NEED_SETUP, NO_TOKEN, plain, type Env } from "./api.ts";
+import { toItems } from "./reviews.ts";
 
 const settings = { engineerName: "", viewIds: "", project: "app", agent: "claude", repo: "", notionDb: "" };
 const env = (o: Partial<Env> = {}): Env => ({
@@ -92,4 +93,12 @@ test("setup/viewIds accepts view links or ids, and empty clears", async () => {
   assert.equal((await post("")).status, 200);
   assert.equal((await post("junk")).status, 502);
   assert.deepEqual(saved, [["viewIds", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"], ["viewIds", "0123abcd-4567-89ef-0123-456789abcdef"], ["viewIds", ""]]);
+});
+
+test("replies carry no undefined fields (an approval review has no rid): the host rejects the whole reply otherwise", () => {
+  const items = toItems({ reviewThreads: { nodes: [] }, reviews: { nodes: [{ id: "r1", author: { login: "a" }, body: "LGTM", state: "APPROVED", submittedAt: "2026-01-01T00:00:00Z" }] } });
+  assert.ok("rid" in items[0]);
+  const out = plain({ 1: items }) as Record<string, object[]>;
+  assert.ok(!("rid" in out[1][0]));
+  assert.equal(plain(undefined), null);
 });

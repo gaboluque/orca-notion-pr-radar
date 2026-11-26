@@ -477,6 +477,9 @@ function highlight(s, lang) {
 let DATA = [];
 let loaded = false, loadFailed = false;
 let REVIEWS = {};
+let reviewsState = "loading";
+// Re-draw an open Reviews drawer once the reviews arrive (it copies the list when it opens).
+function reopenReviews() { if (selId && !drawer.hidden && drawerKind === "reviews") { const b = document.querySelector(`[data-reviews="${CSS.escape(selId)}"]`); if (b) openDrawer("reviews", selId, b); } }
 
 const ATTENTION = [
   { id: "mine",    label: "Needs me",         hint: "CI failed, changes requested, or conflicts", hot: true },
@@ -774,7 +777,7 @@ function md(src) {
   }).join("");
 }
 let chatTimer = null, chatToken = 0;
-let selId = null;
+let selId = null, drawerKind = null;
 /* render() rebuilds the rows, so put the highlight back on the row the open drawer belongs to */
 function restoreSel() {
   if (drawer.hidden || selId == null) return;
@@ -854,7 +857,7 @@ function openChat(p, did) {
 function openDrawer(kind, n, btn, preset) {
   const p = DATA.find(x => String(x.pr ?? x.ticket) === String(n));
   document.querySelectorAll(".row.sel").forEach(r => r.classList.remove("sel"));
-  btn.closest(".row").classList.add("sel"); selId = String(n);
+  btn.closest(".row").classList.add("sel"); selId = String(n); drawerKind = kind;
   clearInterval(chatTimer); dFoot.className = "d-foot";
   if (drawer.hidden) listScroll = window.scrollY;
   drawer.hidden = false; document.body.classList.add("docked");
@@ -936,7 +939,7 @@ function openDrawer(kind, n, btn, preset) {
         ${ui.err[k] ? `<div class="rerr" role="alert">Failed: ${esc(ui.err[k])}</div>` : ""}
         <div class="acts">${c.resolved ? "" : `<button class="btn" type="button" data-fix="${i}">Fix this in Orca</button>`}${t && !composing ? `<button class="btn" type="button" data-reply="${i}">Reply</button>` : ""}${k && !composing ? `<button class="btn" type="button" data-toggle="${i}"${busy ? " disabled" : ""}>${busy ? "Working…" : c.resolved ? "Reopen" : "Resolve"}</button>` : ""}</div></div>`;
     };
-    const draw = () => { dBody.innerHTML = list.length ? list.map(card).join("") : `<div class="empty">No review messages yet.</div>`; };
+    const draw = () => { dBody.innerHTML = list.length ? list.map(card).join("") : `<div class="empty">${reviewsState === "loading" ? "Loading reviews…" : reviewsState.startsWith("error") ? "Could not load reviews: " + esc(reviewsState.slice(7)) : "No review messages yet."}</div>`; };
     draw();
     const act = async (c, path, payload) => {
       const t = c.thread || c.rid; ui.busy.add(t); delete ui.err[t]; draw();
@@ -1047,13 +1050,15 @@ async function load(force) {
     const openKeys = new Set(body.filter(p => !p.merged && p.ticket).map(p => p.ticket));
     loaded = true; loadFailed = false;
     DATA = body.filter(p => !/^(live in prod|complete)/i.test(p.status || "") && !(p.merged && !p.ticket) && !(p.merged && p.ticket && openKeys.has(p.ticket)));
-    REVIEWS = {};
     renderChips();
     render();
     lastLoad = Date.now();
     upd.textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     refreshChats();
-    fetch("/api/reviews" + q).then(x => x.ok ? x.json() : null).then(rv => { if (rv) { REVIEWS = rv; render(); } }).catch(() => {});
+    reviewsState = "loading";
+    fetch("/api/reviews" + q).then(async x => { const b = await x.json().catch(() => ({})); if (!x.ok) throw new Error(b.error || x.statusText); return b; })
+      .then(rv => { REVIEWS = rv; reviewsState = "ok"; render(); reopenReviews(); })
+      .catch(e => { reviewsState = "error: " + e.message; reopenReviews(); });
   } catch (e) {
     if (!loaded) { loadFailed = true; document.getElementById("lanes").innerHTML = `<div class="card"><div class="empty">Could not load PRs: ${esc(e.message)}</div></div>`; }
     upd.textContent = "Refresh failed: " + e.message;
