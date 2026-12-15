@@ -174,8 +174,21 @@ export function createApi(env: Env) {
       try { r = JSON.parse(out); } catch { return; }
       if (r && r.ok === false) throw new Error(`Orca refused: ${r.error?.message ?? out.slice(0, 300)}`);
     };
+    /** Starts the agent. Returns "live" when Orca says a pane is already running there, so the caller can decide. */
+    const launch = async (path: string, prompt: string): Promise<"ok" | "live"> => {
+      const out = await env.cli(["agent", "launch", "--agent", s.agent, "--worktree", `path:${path}`, "--prompt", prompt, "--surface", "terminal", "--focus", "--json"]);
+      let r: any;
+      try { r = JSON.parse(out); } catch { return "ok"; }
+      if (r?.ok === false && r.error?.code === "agent_launch_pane_already_live") return "live";
+      check(out);
+      return "ok";
+    };
     if (existing) {
-      check(await env.cli(["agent", "launch", "--agent", s.agent, "--worktree", `path:${existing.path}`, "--prompt", text, "--surface", "terminal", "--focus", "--json"]));
+      const out = await launch(existing.path, text);
+      if (out === "live") {
+        // An agent pane is already running there: type into it instead of starting another.
+        await env.host("terminal.sendText", { terminalId: await terminalFor(existing), text, enter: true });
+      }
       return { action: "reused", worktree: existing.displayName };
     }
     const name = workspaceName(t);
@@ -198,7 +211,13 @@ export function createApi(env: Env) {
       const temp = made.branch?.replace(/^refs\/heads\//, "");
       if (temp && temp !== t.branch) await env.git(made.path, ["branch", "-D", temp]).catch(() => {});
     }
-    check(await env.cli(["agent", "launch", "--agent", s.agent, "--worktree", `path:${made.path}`, "--prompt", text, "--surface", "terminal", "--focus", "--json"]));
+    let res = await launch(made.path, text);
+    if (res === "live") {
+      // Orca opened a default pane in the fresh workspace. Nothing of ours runs there yet: clear it and retry once.
+      await env.cli(["terminal", "close", "--worktree", `path:${made.path}`, "--all", "--json"]).catch(() => {});
+      res = await launch(made.path, text);
+      if (res === "live") throw new Error("Orca still has a live pane in the new workspace. Close it in Orca, then retry.");
+    }
     return { action: "created", worktree: name };
   }
 
