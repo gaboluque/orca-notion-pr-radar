@@ -1,4 +1,7 @@
 /** The radar's HTTP routes, as plain functions: the panel's fetch shim sends {method, path, query, body} here. */
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fetchMyPrs } from "./github.ts";
 import { fetchStatusOptions, resolveDataSource, fetchTickets, fetchViewTickets, setTicketStatus, viewSprint } from "./notion.ts";
 import { withFlags } from "./mismatch.ts";
@@ -104,14 +107,14 @@ export function createApi(env: Env) {
     data.push(...mine);
     for (const p of data) {
       const t = p.ticket ? tickets.get(p.ticket) : undefined;
-      if (t) Object.assign(p, { ttitle: t.ttitle, icon: t.icon, notion: t.notion, status: t.status, sprint: t.sprint, priority: t.priority });
+      if (t) Object.assign(p, { ttitle: t.ttitle, icon: t.icon, notion: t.notion, status: t.status, sprint: t.sprint, sprints: t.sprints, priority: t.priority });
       else p.ticket = null;
     }
     const have = new Set(data.flatMap((p) => (p.ticket ? [p.ticket] : [])));
     const views = (s.viewIds.trim() || (await env.saved("viewIds")) || "").split(",").map((v) => v.trim()).filter(Boolean);
     const sprint = views.length ? await viewSprint(views[0], tk) : null;
     if (sprint) {
-      const keep = data.filter((p) => !p.ticket || p.sprint === sprint);
+      const keep = data.filter((p) => !p.ticket || p.sprint === sprint || p.sprints?.includes(sprint));
       data.length = 0;
       data.push(...keep);
     }
@@ -119,7 +122,7 @@ export function createApi(env: Env) {
       if (have.has(t.ticket)) continue;
       data.push({
         pr: null, branch: null, title: t.ttitle, ticket: t.ticket, ttitle: t.ttitle, icon: t.icon, notion: t.notion,
-        status: t.status, sprint: t.sprint, priority: t.priority, draft: false, ci: "pass", review: "none",
+        status: t.status, sprint: t.sprint, sprints: t.sprints, priority: t.priority, draft: false, ci: "pass", review: "none",
         reviewers: [], merge: "unknown", merged: false,
       });
     }
@@ -162,6 +165,24 @@ export function createApi(env: Env) {
     return { pr: p.pr, branch: p.branch, ticket: p.ticket, siblingBranches, label: (p.pr != null ? p.title : p.ttitle) || p.ttitle || p.title || undefined };
   }
 
+  /** `agent launch` types into the workspace's first terminal and refuses when it is already live: then open a fresh terminal tab and start the agent there. */
+  async function launchAgent(agent: string, path: string, text: string) {
+    const check = (out: string) => {
+      let r: any;
+      try { r = JSON.parse(out); } catch { return; }
+      if (r && r.ok === false) throw new Error(`Orca refused: ${r.error?.message ?? out.slice(0, 300)}`);
+    };
+    try {
+      check(await env.cli(["agent", "launch", "--agent", agent, "--worktree", `path:${path}`, "--prompt", text, "--surface", "terminal", "--focus", "--json"]));
+    } catch (e) {
+      if (!String((e as Error)?.message ?? e).includes("agent_launch_pane_already_live")) throw e;
+      const dir = await mkdtemp(join(tmpdir(), "pr-radar-"));
+      const file = join(dir, "prompt.md");
+      await writeFile(file, text, "utf8");
+      check(await env.cli(["terminal", "create", "--worktree", `path:${path}`, "--title", agent, "--command", `${agent} "$(cat '${file}')"`, "--focus", "--keep-open", "--json"]));
+    }
+  }
+
   async function sendToOrca(t: Target, message: string) {
     const text = message.trim();
     if (!text) throw new Error("Message is empty.");
@@ -175,7 +196,7 @@ export function createApi(env: Env) {
       if (r && r.ok === false) throw new Error(`Orca refused: ${r.error?.message ?? out.slice(0, 300)}`);
     };
     if (existing) {
-      check(await env.cli(["agent", "launch", "--agent", s.agent, "--worktree", `path:${existing.path}`, "--prompt", text, "--surface", "terminal", "--focus", "--json"]));
+      await launchAgent(s.agent, existing.path, text);
       return { action: "reused", worktree: existing.displayName };
     }
     const name = workspaceName(t);
@@ -198,7 +219,7 @@ export function createApi(env: Env) {
       const temp = made.branch?.replace(/^refs\/heads\//, "");
       if (temp && temp !== t.branch) await env.git(made.path, ["branch", "-D", temp]).catch(() => {});
     }
-    check(await env.cli(["agent", "launch", "--agent", s.agent, "--worktree", `path:${made.path}`, "--prompt", text, "--surface", "terminal", "--focus", "--json"]));
+    await launchAgent(s.agent, made.path, text);
     return { action: "created", worktree: name };
   }
 

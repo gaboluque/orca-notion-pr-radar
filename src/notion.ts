@@ -7,6 +7,8 @@ export interface Ticket {
   notion: string;
   status: string | null;
   sprint: string | null;
+  /** Every sprint the ticket is in (carried-over tickets list several). */
+  sprints: string[];
   /** "P0".."P5" (emoji stripped), or null. */
   priority: string | null;
   engineers: string[];
@@ -42,6 +44,7 @@ export function parseTicket(page: Page): Ticket | null {
     notion: page.url,
     status: p.Status?.select?.name ?? p.Status?.status?.name ?? null,
     sprint: shortSprint(latest?.name),
+    sprints: sprints.flatMap((x) => shortSprint(x.name) ?? []),
     engineers: (p.Engineers?.people ?? []).map((u: { name?: string }) => u.name ?? "").filter(Boolean),
     priority: /^P\d/.exec(p.Priority?.select?.name ?? "")?.[0] ?? null,
   };

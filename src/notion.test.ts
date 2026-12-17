@@ -16,7 +16,7 @@ test("parseTicket maps a Kanban page", () => {
   });
   assert.deepEqual(t, {
     ticket: "ENGR-11115", ttitle: "Migrate agent-service", icon: null, notion: "https://app.notion.com/p/abc",
-    status: "In Review", sprint: "Sprint 130", priority: "P1", engineers: ["Jane Doe"],
+    status: "In Review", sprint: "Sprint 130", sprints: ["Sprint 129", "Sprint 130"], priority: "P1", engineers: ["Jane Doe"],
   });
 });
 

@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 
 const FIELDS =
-  "number,title,isDraft,reviewDecision,statusCheckRollup,reviewRequests,mergeable,headRefName,mergedAt";
+  "number,title,isDraft,reviewDecision,statusCheckRollup,reviewRequests,mergeable,headRefName,baseRefName,mergedAt";
 
 export type Ci = "pass" | "fail" | "pending";
 export type Review = "approved" | "changes" | "required" | "none" | "merged";
@@ -14,6 +14,8 @@ export interface PrRow {
   /** null for a ticket with no PR yet (a ticket-only row). */
   pr: number | null;
   branch: string | null;
+  /** Branch this PR targets; chains stacked PRs. */
+  base?: string | null;
   title: string;
   ticket: string | null;
   ttitle: string | null;
@@ -21,6 +23,7 @@ export interface PrRow {
   notion: string | null;
   status: string | null;
   sprint: string | null;
+  sprints?: string[];
   priority: string | null;
   draft: boolean;
   ci: Ci;
@@ -45,6 +48,7 @@ export interface GhPr {
   reviewRequests: { login?: string; name?: string; slug?: string }[] | null;
   mergeable: string;
   headRefName: string;
+  baseRefName?: string;
   mergedAt?: string | null;
 }
 
@@ -90,6 +94,7 @@ export function toRow(p: GhPr): PrRow {
   return {
     pr: p.number,
     branch: p.headRefName,
+    base: p.baseRefName ?? null,
     title: p.title,
     ticket: ticketFrom(p.title, p.headRefName),
     ttitle: null,

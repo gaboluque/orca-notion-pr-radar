@@ -161,7 +161,7 @@ aside { display: flex; flex-direction: column; gap: 12px; }
 }
 /* Ticket / PR rows on narrow panels follow the stack-row style: id on the right, status pills in a column, ghost buttons on the right. */
 @media (max-width: 1000px) {
-  .row:not(.stk):not(.sh):not(.thead) { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "prio status" "main main" "ci side" "rev side"; gap: 8px 12px; padding-block: 16px; align-items: center; }
+  .row:not(.stk):not(.sh):not(.thead) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "prio status status" "main main main" "ci ci side" "rev rev side"; gap: 8px 12px; padding-block: 16px; align-items: center; }
   .row:not(.stk):not(.sh):not(.thead) > :nth-child(1) { grid-area: prio; }
   .row:not(.stk):not(.sh):not(.thead) > :nth-child(2) { grid-area: main; grid-column: 1 / -1; }
   .row:not(.stk):not(.sh):not(.thead) > :nth-child(3) { grid-area: status; }
@@ -607,7 +607,7 @@ function stackRow(p) {
   const prUrl = p.url;
   const wbtn = lane(p) === "mine" ? "btn primary" : "btn";
   const full = (p.title || "").replace(/\s*\[ENGR-\d+\]\s*$/i, "");
-  const name = esc(full.replace(/^[\w-]+(\([^)]*\))?!?:\s*/, "") || full);
+  const name = esc(full);
   const blocked = p.stackBlocked ? `<div class="flag"><b>⚠</b><span>Stacked on #${p.stackBlocked}, which is failing.</span></div>` : "";
   return `<div class="row stk ${p.ci === "fail" ? "bad" : p.stackBlocked ? "warn" : ""}" data-i="${p.stackIdx}">
     <div class="cell spine"><i></i></div>
@@ -618,8 +618,20 @@ function stackRow(p) {
     <div class="side">${reviewsBtn(p)}${p.merged ? "" : `<button class="${wbtn}" type="button" data-orca="${p.pr}">Open</button>`}</div>
   </div>`;
 }
+/* Bottom of the stack first: follow each PR's base branch to the PR whose head it is; anything unchained falls back to stackNo. */
+function stackOrder(list) {
+  const rest = [...list].sort((a, b) => stackNo(a) - stackNo(b)), out = [];
+  const heads = new Set(rest.map(p => p.branch));
+  let cur = rest.filter(p => !heads.has(p.base));
+  while (cur.length) {
+    const next = [];
+    cur.forEach(p => { out.push(p); rest.splice(rest.indexOf(p), 1); next.push(...rest.filter(q => q.base && q.base === p.branch)); });
+    cur = next.filter(q => rest.includes(q));
+  }
+  return out.concat(rest);
+}
 function stackGroup(list) {
-  const ps = [...list].sort((a, b) => stackNo(a) - stackNo(b));
+  const ps = stackOrder(list);
   let failing = null;
   ps.forEach((p, i) => { p.stackIdx = i + 1; p.stackN = ps.length; });
   ps.forEach(p => { p.stackBlocked = failing && p.ci !== "fail" ? failing : null; if (!failing && p.ci === "fail") failing = p.pr; });
