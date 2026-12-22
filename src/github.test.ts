@@ -38,7 +38,7 @@ test("toRow maps a PR", () => {
     number: 1260, title: "perf: cache", isDraft: true, reviewDecision: "REVIEW_REQUIRED",
     statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS" }],
     reviewRequests: [{ login: "reviewer1" }, { name: "Team", slug: "backend" }],
-    mergeable: "MERGEABLE", headRefName: "perf/enrollment",
+    mergeable: "MERGEABLE", headRefName: "perf/enrollment", baseRefName: "perf/base",
   };
   const r = toRow(p);
   assert.deepEqual([r.pr, r.ticket, r.ci, r.review, r.merge, r.merged], [1260, null, "pass", "none", "clean", false]);

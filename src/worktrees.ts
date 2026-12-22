@@ -15,6 +15,8 @@ export interface Target {
   ticket: string | null;
   /** Head branches of every PR on the same ticket (this PR's included). */
   siblingBranches: string[];
+  /** The whole stack: `branch` is the top PR's, and a worktree on any sibling will do (top first). */
+  stack?: boolean;
   /** Human name for a new worktree: the PR title, else the ticket title. */
   label?: string;
 }
@@ -33,7 +35,7 @@ export function pickWorktree(list: Worktree[], t: Target): Worktree | null {
   const byBranch = (b: string) => live.find((w) => bare(w.branch) === b);
   const key = worktreeKey(t).toLowerCase();
   // A PR has its own branch, so only its own worktree counts: stacked PRs share a ticket but not a worktree.
-  if (t.branch) return byBranch(t.branch) ?? null;
+  if (t.branch && !t.stack) return byBranch(t.branch) ?? null;
   return (
     t.siblingBranches.map(byBranch).find(Boolean) ??
     live.find((w) => `${w.displayName} ${w.branch} ${w.comment ?? ""}`.toLowerCase().includes(key)) ??

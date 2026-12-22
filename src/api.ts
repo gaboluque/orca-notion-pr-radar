@@ -118,7 +118,7 @@ export function createApi(env: Env) {
     for (const t of await fetchViewTickets(views, tk)) {
       if (have.has(t.ticket)) continue;
       data.push({
-        pr: null, branch: null, title: t.ttitle, ticket: t.ticket, ttitle: t.ttitle, icon: t.icon, notion: t.notion,
+        pr: null, branch: null, base: null, title: t.ttitle, ticket: t.ticket, ttitle: t.ttitle, icon: t.icon, notion: t.notion,
         status: t.status, sprint: t.sprint, priority: t.priority, draft: false, ci: "pass", review: "none",
         reviewers: [], merge: "unknown", merged: false,
       });
@@ -153,9 +153,19 @@ export function createApi(env: Env) {
     return { project, trees };
   }
 
-  /** `id` is a PR number ("1260") or, for a ticket with no PR, its key ("ENGR-12000"). */
+  /** `id` is a PR number ("1260") or, for a ticket with no PR, its key ("ENGR-12000"), or a stack ("stack:1262,1261", top PR first). */
   async function targetFor(id: string): Promise<Target> {
     const list = await prs(false);
+    if (id.startsWith("stack:")) {
+      const stack = id.slice(6).split(",").map((n) => {
+        const p = list.find((x) => String(x.pr) === n);
+        if (!p) throw new Error(`${n} not found in the current list.`);
+        return p;
+      });
+      const top = stack[0]!;
+      const siblingBranches = stack.flatMap((p: any) => (p.branch ? [p.branch] : []));
+      return { pr: top.pr, branch: top.branch, ticket: top.ticket, siblingBranches, stack: true, label: top.ttitle || top.title || undefined };
+    }
     const p = list.find((x) => String(x.pr ?? x.ticket) === id);
     if (!p) throw new Error(`${id} not found in the current list.`);
     const siblingBranches = (p.ticket ? list.filter((x: any) => x.ticket === p.ticket) : [p]).flatMap((x: any) => (x.branch ? [x.branch] : []));

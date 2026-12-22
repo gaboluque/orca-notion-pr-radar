@@ -128,7 +128,9 @@ aside { display: flex; flex-direction: column; gap: 12px; }
 .row.stk { position: relative; border-top: 0; padding-top: 12px; padding-bottom: 12px; }
 .row.stk .spine { visibility: hidden; }
 .row.stk::before { content: ""; position: absolute; left: calc(var(--sx) - 1px); top: 0; bottom: 0; width: 2px; background: var(--line); }
-.row.stk:last-child::before { bottom: 50%; }
+.row.stk:last-child::before, .row.stk.end::before { bottom: 50%; }
+.row.stk.start::before { top: 50%; }
+.row.stk.solo::before { display: none; }
 .row.stk::after { content: ""; position: absolute; left: calc(var(--sx) - 6px); top: 50%; margin-top: -6px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 3px var(--surface); }
 .row.stk.bad::after { background: var(--bad); }
 .row.stk.warn::after { background: var(--warn); }
@@ -184,6 +186,15 @@ aside { display: flex; flex-direction: column; gap: 12px; }
   .row:not(.stk):not(.sh):not(.thead) .side .btn.primary { border-color: var(--accent); color: var(--accent); filter: none; }
 }
 .stkn { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 999px; background: var(--draft-soft); color: var(--muted); font: 600 11.5px ui-monospace, monospace; vertical-align: 1px; }
+.fold { background: none; border: 0; padding: 2px 0; font-family: inherit; cursor: pointer; text-align: left; align-items: center; }
+.fold .chev { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; color: var(--text, inherit); }
+.fold .chev svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.fold[aria-expanded="true"] .chev svg { transform: rotate(90deg); }
+.fold:hover .chev { border-color: var(--accent); color: var(--accent); }
+.foldline { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.foldline .btn { margin-left: auto; background: none; color: var(--text, inherit); padding: 4px 12px; }
+.foldline .btn:hover, .foldline .btn.primary { border-color: var(--accent); color: var(--accent); filter: none; }
+@media (max-width: 1000px) { .row.sh > .side, .row.sh > .cell:empty { display: none; } }
 .row.sh .meta .ok { color: var(--ok); } .row.sh .meta .bad { color: var(--bad); }
 .row.sel { background: var(--accent-soft); }
 
@@ -607,9 +618,10 @@ function stackRow(p) {
   const prUrl = p.url;
   const wbtn = lane(p) === "mine" ? "btn primary" : "btn";
   const full = (p.title || "").replace(/\s*\[ENGR-\d+\]\s*$/i, "");
-  const name = esc(full.replace(/^[\w-]+(\([^)]*\))?!?:\s*/, "") || full);
-  const blocked = p.stackBlocked ? `<div class="flag"><b>⚠</b><span>Stacked on #${p.stackBlocked}, which is failing.</span></div>` : "";
-  return `<div class="row stk ${p.ci === "fail" ? "bad" : p.stackBlocked ? "warn" : ""}" data-i="${p.stackIdx}">
+  const name = esc(full);
+  const on = p.stackOn ? `<div class="meta">Based on #${p.stackOn.pr}${p.stackOn.ticket ? ` (${esc(p.stackOn.ticket)})` : ""}</div>` : "";
+  const blocked = on + (p.stackBlocked ? `<div class="flag"><b>⚠</b><span>Stacked on #${p.stackBlocked}, which is failing.</span></div>` : "");
+  return `<div class="row stk ${p.stackCls} ${p.ci === "fail" ? "bad" : p.stackBlocked ? "warn" : ""}" data-i="${p.stackIdx}">
     <div class="cell spine"><i></i></div>
     <div class="main"><div class="head1"><span class="stkn" title="Position in the stack">${p.stackIdx}/${p.stackN}</span><a class="title" href="${prUrl}" title="${esc(full)}">${name}</a> <span class="mono id">(#${p.pr})</span></div>${blocked}</div>
     <div class="cell"></div>
@@ -618,20 +630,63 @@ function stackRow(p) {
     <div class="side">${reviewsBtn(p)}${p.merged ? "" : `<button class="${wbtn}" type="button" data-orca="${p.pr}">Open</button>`}</div>
   </div>`;
 }
+// Closed stacks stay closed across refreshes and reloads.
+const foldKey = t => "radar-fold:" + t;
+const folded = new Set();
+const isFolded = t => { try { return localStorage.getItem(foldKey(t)) === "1"; } catch { return folded.has(t); } };
+const setFolded = (t, on) => { on ? folded.add(t) : folded.delete(t); try { on ? localStorage.setItem(foldKey(t), "1") : localStorage.removeItem(foldKey(t)); } catch { /* lasts for this session */ } };
+/* Order comes from base branches: a PR sits on the open PR (any ticket) whose branch it merges into. */
+const parentOf = p => p.base ? DATA.find(x => x !== p && x.pr != null && !x.merged && x.branch === p.base) : undefined;
+/* One ticket's PRs: `chain` is parents before children, `solo` neither sits on a PR nor carries one of these. */
+function stackLayout(list) {
+  const sorted = [...list].sort((a, b) => stackNo(a) - stackNo(b));
+  const seen = new Set(), chain = [], solo = [];
+  const kids = p => sorted.filter(x => parentOf(x) === p);
+  const walk = p => { if (seen.has(p)) return; seen.add(p); chain.push(p); kids(p).forEach(walk); };
+  sorted.filter(p => !sorted.includes(parentOf(p))).forEach(p => { if (!parentOf(p) && !kids(p).length) { seen.add(p); solo.push(p); } else walk(p); });
+  sorted.forEach(walk); // a base cycle has no root; never drop a PR
+  return { chain, solo };
+}
+/* Lowest failing PR underneath this one, else null. */
+function failingBelow(p) {
+  let found = null;
+  const seen = new Set([p]);
+  for (let x = parentOf(p); x && !seen.has(x); x = parentOf(x)) { seen.add(x); if (x.ci === "fail") found = x.pr; }
+  return found;
+}
+const stackId = (chain, solo) => "stack:" + [...chain].reverse().concat(solo).map(p => p.pr).join(","); // top PR first
+function stackCtx(ps) {
+  const h = ps[0];
+  const lines = ["Context: this ticket's PRs, parents before children. They may not form a single stack: go by each one's base.", "- Ticket: " + h.ticket + " " + (h.ttitle || ""), "  " + (h.notion || "https://www.notion.so/" + h.ticket.toLowerCase())];
+  ps.forEach((p, i) => {
+    const n = openC(p).length, up = parentOf(p);
+    const base = up ? `#${up.pr}${up.ticket !== p.ticket ? ` (${up.ticket || "no ticket"})` : ""}` : p.base;
+    lines.push(`${i + 1}. PR #${p.pr}: ${p.title}`, "   " + p.url, `   ${p.branch ? "branch: " + p.branch + ", " : ""}base: ${base}, CI: ${p.ci}, review: ${p.review}${p.draft ? ", draft" : ""}${n ? `, ${n} open comment${n > 1 ? "s" : ""}` : ""}`);
+  });
+  return lines.join("\n");
+}
 function stackGroup(list) {
-  const ps = [...list].sort((a, b) => stackNo(a) - stackNo(b));
-  let failing = null;
-  ps.forEach((p, i) => { p.stackIdx = i + 1; p.stackN = ps.length; });
-  ps.forEach(p => { p.stackBlocked = failing && p.ci !== "fail" ? failing : null; if (!failing && p.ci === "fail") failing = p.pr; });
+  const { chain, solo } = stackLayout(list), ps = [...chain, ...solo];
+  ps.forEach((p, i) => {
+    const up = parentOf(p), isSolo = i >= chain.length;
+    p.stackIdx = isSolo ? "–" : i + 1;
+    p.stackN = chain.length;
+    p.stackBlocked = p.ci === "fail" ? null : failingBelow(p);
+    p.stackOn = up && !chain.includes(up) ? up : null;
+    // The rail only joins PRs that sit on each other.
+    const starts = i > 0 && !chain.includes(up), ends = !isSolo && !chain.includes(parentOf(chain[i + 1] || {}));
+    p.stackCls = isSolo ? "solo" : [starts && "start", ends && "end"].filter(Boolean).join(" ");
+  });
   const n = k => ps.filter(p => p.ci === k).length, d = ps.filter(p => p.draft).length;
-  const roll = [`${ps.length} stacked PRs`, n("pass") && `<span class="ok">${n("pass")} passing</span>`, n("fail") && `<span class="bad">${n("fail")} failing</span>`, d && `${d} draft`].filter(Boolean).join(" · ");
+  const roll = [chain.length ? `${chain.length} stacked PRs` : `${ps.length} PRs`, chain.length && solo.length && `${solo.length} separate`, n("pass") && `<span class="ok">${n("pass")} passing</span>`, n("fail") && `<span class="bad">${n("fail")} failing</span>`, d && `${d} draft`].filter(Boolean).join(" · ");
   const h = ps[0], nurl = h.notion || "https://www.notion.so/" + h.ticket.toLowerCase();
   const prio = h.priority ? `<span class="pill ${PRIO_CLASS[prioNum(h)] || ""}" title="Notion priority">${esc(h.priority)}</span>` : `<span class="note">—</span>`;
+  const shut = isFolded(h.ticket);
   return `<div class="stack"><div class="row sh">
     <div class="cell">${prio}</div>
-    <div class="main"><div class="head1"><a class="title" href="${nurl}" title="Open ${h.ticket} in Notion">${iconHtml(h)}${esc(h.ttitle || h.title)}</a> <span class="mono id">(${esc(h.ticket)})</span></div><div class="meta">${roll}</div></div>
+    <div class="main"><div class="head1"><a class="title" href="${nurl}" title="Open ${h.ticket} in Notion">${iconHtml(h)}${esc(h.ttitle || h.title)}</a> <span class="mono id">(${esc(h.ticket)})</span></div><div class="foldline"><button class="meta fold" type="button" data-fold="${esc(h.ticket)}" aria-expanded="${!shut}" title="${shut ? "Show" : "Hide"} the stacked PRs"><span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></svg></span><span>${roll}</span></button><button class="${ps.some(p => lane(p) === "mine") ? "btn primary" : "btn"}" type="button" data-orca="${stackId(chain, solo)}" title="Open one agent with the whole stack as context">Open stack</button></div></div>
     <div class="cell">${statusSelect(h)}</div><div class="cell"></div><div class="cell"></div><div class="side"></div>
-  </div>${ps.map(stackRow).join("")}</div>`;
+  </div>${shut ? "" : ps.map(stackRow).join("")}</div>`;
 }
 function rowsHtml(list) {
   const by = new Map();
@@ -855,7 +910,10 @@ function openChat(p, did) {
   input.focus();
 }
 function openDrawer(kind, n, btn, preset) {
-  const p = DATA.find(x => String(x.pr ?? x.ticket) === String(n));
+  // A stack id is "stack:<top pr>,…,<bottom pr>"; `stack` holds those PRs bottom to top, like the group.
+  const stack = String(n).startsWith("stack:") ? String(n).slice(6).split(",").map(x => DATA.find(d => String(d.pr) === x)).filter(Boolean) : null;
+  if (stack) { const l = stackLayout(stack); stack.splice(0, stack.length, ...l.chain, ...l.solo); }
+  const p = stack ? stack[0] : DATA.find(x => String(x.pr ?? x.ticket) === String(n));
   document.querySelectorAll(".row.sel").forEach(r => r.classList.remove("sel"));
   btn.closest(".row").classList.add("sel"); selId = String(n); drawerKind = kind;
   clearInterval(chatTimer); dFoot.className = "d-foot";
@@ -863,13 +921,21 @@ function openDrawer(kind, n, btn, preset) {
   drawer.hidden = false; document.body.classList.add("docked");
   if (kind === "chat") { openChat(p, p.pr ?? p.ticket); return; }
   if (kind === "orca") {
-    const key = p.ticket || "pr-" + p.pr, did = p.pr ?? p.ticket;
+    const key = p.ticket || "pr-" + p.pr, did = stack ? String(n) : p.pr ?? p.ticket;
     let existing = null;
-    dTitle.textContent = "Work on " + (p.pr != null ? "#" + p.pr : p.ticket);
+    dTitle.textContent = "Work on " + (stack ? p.ticket + " stack" : p.pr != null ? "#" + p.pr : p.ticket);
     const wtHtml = () => `<div class="wt">${existing ? `<span class="pill ok"><i></i>Existing</span><span class="mono">${esc(existing)}</span>` : `<span class="pill acc"><i></i>New</span><span class="mono">${esc(key.toLowerCase())}</span>`}
-        <span class="note">${existing ? "Reused. Orca opens a new agent there and runs the message." : (p.pr != null ? "Created on the PR branch" : "Created from main") + ", then runs the message."}</span></div>`;
+        <span class="note">${existing ? "Reused. Orca opens a new agent there and runs the message." : (stack ? "Created on the top PR's branch" : p.pr != null ? "Created on the PR branch" : "Created from main") + ", then runs the message."}</span></div>`;
     const N = p.pr != null ? "#" + p.pr : p.ticket;
-    const QA = (p.pr != null ? [
+    const prNums = stack && stack.map(x => "#" + x.pr).join(", ");
+    const context = () => stack ? stackCtx(stack) : ctx(p);
+    const QA = (stack ? [
+      ["Triage comments", `/shipcrew:triage-comments ${stack.map(x => x.pr).join(" ")}`],
+      ["Fix review comments", `/shipcrew:ship Fix the unresolved review comments on PRs ${prNums}, parents first, restacking any PR based on one you change, and push.`],
+      ["Review the stack", `/shipcrew:ship Review PRs ${prNums} together, parents first, and report the findings.`],
+      ["Fix failing CI", `/shipcrew:ship Check why CI is failing on PRs ${prNums} (gh pr checks), fix parents first, restack any PR based on one you change, and push.`],
+      ["Resolve conflicts", `/shipcrew:ship Rebase PRs ${prNums} each on its own base branch, parents first, resolve any conflicts, and push.`],
+    ] : p.pr != null ? [
       ["Triage comments", `/shipcrew:triage-comments ${p.pr}`],
       ["Fix review comments", `/shipcrew:ship fix ${p.pr}`],
       ["Review the PR", `/shipcrew:review ${p.pr}`],
@@ -884,7 +950,7 @@ function openDrawer(kind, n, btn, preset) {
       <div class="lbl">Worktree</div>
       <div id="wt-slot">${wtHtml()}</div>
       <div class="lbl">Message</div>
-      <textarea id="msg" aria-label="Message to send">${esc((preset || "/shipcrew:ship I need you to ") + "\n\n" + ctx(p))}</textarea>`;
+      <textarea id="msg" aria-label="Message to send">${esc((preset || "/shipcrew:ship I need you to ") + "\n\n" + context())}</textarea>`;
     dFoot.innerHTML = `<button class="btn" type="button" id="d-cancel">Cancel</button><button class="btn primary" type="button" id="d-send">Send to Orca</button>`;
     document.getElementById("d-cancel").onclick = closeDrawer;
     fetch("/api/orca/worktree?id=" + encodeURIComponent(did)).then(r => r.json()).then(w => {
@@ -917,7 +983,7 @@ function openDrawer(kind, n, btn, preset) {
       }
     };
     document.getElementById("d-send").onclick = () => sendMsg(document.getElementById("msg").value);
-    document.querySelectorAll(".qa .chip").forEach(b => b.onclick = () => sendMsg(QA[+b.dataset.qa][1] + "\n\n" + ctx(p), b));
+    document.querySelectorAll(".qa .chip").forEach(b => b.onclick = () => sendMsg(QA[+b.dataset.qa][1] + "\n\n" + context(), b));
     const m = document.getElementById("msg"); m.focus(); m.setSelectionRange(m.value.indexOf("\n"), m.value.indexOf("\n"));
   } else {
     const list = REVIEWS[n] || [];
@@ -1006,6 +1072,13 @@ function openDrawer(kind, n, btn, preset) {
   }
 }
 document.getElementById("lanes").addEventListener("click", e => {
+  const fold = e.target.closest("[data-fold]");
+  if (fold) {
+    const t = fold.dataset.fold;
+    setFolded(t, !isFolded(t)); render();
+    document.querySelector(`[data-fold="${CSS.escape(t)}"]`)?.focus();
+    return;
+  }
   const w = e.target.closest("[data-open]");
   if (w) {
     w.disabled = true;

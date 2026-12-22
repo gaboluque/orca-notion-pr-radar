@@ -34,3 +34,8 @@ test("workspaceName: key first so the next lookup finds it", () => {
   assert.equal(workspaceName(t), "ENGR-7 Fix thing");
   assert.equal(pickWorktree([wt("n", workspaceName(t), "feat/x")], t)?.id, "n");
 });
+test("pickWorktree: a stack takes the top PR's worktree, else any sibling's", () => {
+  const stack = { ...target, branch: "perf/top", stack: true, siblingBranches: ["perf/top", "perf/provider-enrollment-cache"] };
+  assert.equal(pickWorktree(LIST, stack)?.id, "a");
+  assert.equal(pickWorktree([...LIST, wt("t", "x", "perf/top")], stack)?.id, "t");
+});

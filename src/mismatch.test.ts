@@ -4,7 +4,7 @@ import { isDone, mismatch } from "./mismatch.ts";
 import type { PrRow } from "./github.ts";
 
 const row = (o: Partial<PrRow>): PrRow => ({
-  pr: 1, branch: "b", title: "t", ticket: "ENGR-1", ttitle: "x", icon: null, notion: "u", status: "In Review",
+  pr: 1, branch: "b", base: "main", title: "t", ticket: "ENGR-1", ttitle: "x", icon: null, notion: "u", status: "In Review",
   sprint: null, priority: null, draft: false, ci: "pass", review: "required", reviewers: [], merge: "clean", merged: false, ...o,
 });
 
